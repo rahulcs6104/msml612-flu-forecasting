@@ -1,0 +1,8 @@
+torch>=2.2
+numpy
+pandas
+matplotlib
+scikit-learn
+statsmodels
+requests
+jupyter
