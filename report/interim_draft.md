@@ -85,6 +85,20 @@ Both are standard multi-head self-attention layers (4 heads) with a feed-forward
 
 **Training.** We minimize mean squared error on the scaled axis with AdamW (Loshchilov and Hutter, 2019; learning rate 5 × 10⁻⁴, weight decay 0.05), a cosine learning-rate schedule, batch size 32, dropout 0.2 and gradient clipping at 1.0. After each epoch we compute MAE on the validation season (2018-19) on the original rate scale, keep the weights with the lowest validation MAE, and stop after 30 epochs without improvement. Random seeds are fixed. Dropout and learning rate were chosen from a small grid (dropout 0.1, 0.2, 0.3; learning rate 10⁻³ and 5 × 10⁻⁴; d_model 64 and 128; 2 and 3 blocks) using validation MAE averaged over two seeds. The test seasons were not used for any of these choices. A training run usually takes 1 to 3 minutes on a laptop GPU (RTX 4070).
 
+### 3.4 Evaluation
+
+All models are scored with the same evaluation code (`src/evaluate.py`). Each model supplies a CSV containing the split, forecast origin, target week, series, region, age group, horizon, observed rate and predicted rate. Predictions must be converted back to the original rate scale before evaluation. The evaluator does not transform or clip the values.
+
+For a set of N forecasts, we calculate mean absolute error (MAE) and root mean squared error (RMSE):
+
+  MAE = (1/N) × sum(|predicted rate - observed rate|)
+
+  RMSE = sqrt((1/N) × sum((predicted rate - observed rate)^2))
+
+Both metrics are in percentage points of the ILI rate. MAE describes the average absolute error, while RMSE gives more weight to large errors. We report them separately for the test and COVID-period splits, at each horizon from 1 to 4 weeks, for each age group, and for each age group at each horizon. Overall scores pool all forecast rows with equal weight. Overall RMSE is calculated from the pooled squared errors, rather than by averaging the RMSEs of individual groups. The tables include the number of forecasts behind each score.
+
+Before comparing models within a split, the evaluator checks that their forecast origins, targets, series and horizons match, and that their observed rates agree within a small numerical tolerance. Missing or non-finite values and duplicate forecast rows are rejected. These checks prevent a model from appearing better simply because it was evaluated on fewer or different forecasts. For transformer tuning, we will use the validation season and reserve the test and COVID-period splits for reporting performance.
+
 ## 4. Progress So Far
 
 ### 4.1 Data pipeline (complete)
@@ -166,7 +180,27 @@ The first version of the transformer (`src/model.py`, `src/train.py`) trains end
 Even this first version beats ARIMA overall, with 7% lower MAE and 9% lower RMSE. The gain comes from the longer horizons: at 4 weeks ahead MAE is 11% lower than ARIMA, while at 1 week ahead ARIMA is still slightly better. The result is stable across seeds: over three seeds (0, 1, 2) test MAE is 0.114 ± 0.001 and RMSE 0.231 ± 0.002. By age group, test MAE is 0.099 for 0-4, 0.206 for 5-24, 0.138 for 25-49, 0.059 for 50-64 and 0.069 for 65+, lower than ARIMA in every group (Table 4). On the COVID-period seasons, MAE is 0.108, about the same as the naive forecast (0.108) and slightly better than ARIMA (0.111).
 
 These numbers are from a model we have barely tuned, so we see them as a starting point. Next steps for the model are: regularizing it further so it trains for more than a few epochs before overfitting (more dropout, one output head shared by all series instead of one per series, adding noise to the inputs), trying input lengths of 26 and 104 weeks, the variant without age groups that only sees the 11 region totals, a quantile output head so we can report WIS, and running every final configuration with three seeds.
-<!-- Anantha: evaluation code progress goes here as 4.5 -->
+
+### 4.5 Shared evaluation and combined results
+
+The shared evaluator is complete for point forecasts. It has been run on the committed naive, seasonal naive, ARIMA and transformer v1 prediction files. The outputs are `results/tables/evaluation_metrics.csv`, `evaluation_metrics_by_age.csv` and `evaluation_metrics_by_age_horizon.csv`. They contain 40, 40 and 160 metric rows respectively, covering all four models and both evaluation splits.
+
+**Table 6.** Combined scores across all four horizons and all 55 series. Errors are in percentage points of the ILI rate; forecast counts are per model.
+
+| Split | Model | MAE | RMSE | Forecasts |
+|---|---|---|---|---|
+| Test | Naive | 0.1404 | 0.2818 | 45,320 |
+| Test | Seasonal naive | 0.1963 | 0.3690 | 45,320 |
+| Test | ARIMA | 0.1229 | 0.2554 | 45,320 |
+| Test | Transformer v1 | **0.1143** | **0.2334** | 45,320 |
+| COVID period | Naive | 0.1076 | 0.2386 | 33,880 |
+| COVID period | Seasonal naive | 0.2990 | 0.5271 | 33,880 |
+| COVID period | ARIMA | 0.1106 | 0.2221 | 33,880 |
+| COVID period | Transformer v1 | 0.1077 | **0.2172** | 33,880 |
+
+The test counts correspond to 206 forecast origins × 55 series × 4 horizons; the COVID-period counts use 154 origins. Recomputing the metrics from the prediction files reproduces the existing baseline tables to their reported four decimal places. Checks with hand-calculated examples also confirmed the MAE/RMSE calculations, grouping and treatment of invalid inputs.
+
+Among the baselines, ARIMA has the lowest overall test MAE and RMSE. The transformer passed the same coverage and consistency checks as the baselines and has the lowest test MAE and RMSE of all four models, which confirms the results in section 4.4 with the shared evaluator. During the COVID period, naive and the transformer have almost the same MAE (0.1076 and 0.1077), both slightly lower than ARIMA, and the transformer has the lowest RMSE.
 
 ## 5. Challenges and Changes
 
@@ -182,7 +216,19 @@ We kept the healthcare focus but moved to time-series forecasting. A compact tra
 - *Data revisions.* The CDC updates recent weeks after first release, so the same query can return slightly different numbers on different days. We committed a fixed snapshot to the repository so results are reproducible.
 - *ARIMA seasonality.* A seasonal ARIMA with a 52-week period took far too long to fit for 55 series and does not handle years with 53 MMWR weeks. We switched to Fourier terms for the seasonal pattern, which fits all 55 series in about four minutes.
 
-<!-- 6. Remaining Work and Timeline: Anantha -->
+## 6. Remaining Work and Timeline
+
+The first transformer run and its evaluation against the baselines are finished (sections 4.4 and 4.5). The planned work is:
+
+| Target | Work | Responsible |
+|---|---|---|
+| Saturday, October 31 | Final review of all report sections | All members |
+| Sunday, November 1 | Review and assemble the interim report, then email it to the TA with Dr. Ayhan copied | Rahul, with team review |
+| Week of November 2 | Tune the transformer and implement the PatchTST baseline | Ashwath (tuning), Anantha (PatchTST) |
+| Week of November 9 | Run the age-input and cross-series attention comparisons, input-length/model-size/COVID-training ablations, and attention analysis | Ashwath (model variants), Anantha (evaluation and analysis), Rahul (lag correlations) |
+| Week of November 16 onward | Complete final runs, figures, report and presentation | All members |
+
+For the final experiments, we plan to report results over three random seeds and examine errors for the 65+ group separately. We will compare attention patterns with Rahul's lag-correlation analysis and test whether removing younger-age inputs changes 65+ forecast accuracy. Weighted interval score will be added if quantile forecasts are produced. The final report deadline has not yet been confirmed and will be checked against the course syllabus.
 
 ## 7. Individual Contributions
 
@@ -190,7 +236,7 @@ We kept the healthcare focus but moved to time-series forecasting. A compact tra
 
 **Ashwath David.** Completed: designed and implemented the transformer (`src/model.py`): patch embeddings with region, age-group, position and time-of-year embeddings, blocks that alternate temporal and cross-series attention, and per-series forecast heads, with the cross-series attention weights exposed for the analysis in the next phase. Wrote the training script (`src/train.py`): scaling, windowing, AdamW with a cosine schedule, early stopping on validation MAE, the loss-curve figure, and forecasts written in the shared format so they are scored by the same code as the baselines. Ran a first small hyperparameter search on the validation season and trained the first model, which beats the ARIMA baseline on the test seasons. Wrote the transformer part of the methodology and the first transformer results in this report. Next: reduce overfitting and tune the model, the variant without age groups, a quantile output head with pinball loss, and the final runs with three seeds.
 
-<!-- Anantha: add your own paragraph here -->
+**Anantha Aksshaj Erigisetty.** Completed: implemented the shared point-forecast evaluator (`src/evaluate.py`) to calculate MAE and RMSE by split, horizon, age group and age group/horizon combination, with forecast counts and checks for invalid rows and matching model coverage. Ran it on the saved baseline and transformer predictions and generated the combined evaluation tables, checking that the results reproduce the existing baseline metrics. Wrote the evaluation methodology, section 4.5 and the remaining work and timeline section. Next: implement the PatchTST baseline, extend evaluation to quantiles if produced, and carry out the ablations and attention analysis.
 
 ## 8. References
 
@@ -207,4 +253,3 @@ We kept the healthcare focus but moved to time-series forecasting. A compact tra
 11. Vaswani, A., et al. (2017). Attention Is All You Need. NeurIPS.
 12. Wu, N., Green, B., Ben, X., and O'Banion, S. (2020). Deep Transformer Models for Time Series Forecasting: The Influenza Prevalence Case. arXiv:2001.08317.
 
-<!-- Add references for the transformer, PyTorch and evaluation (e.g. Bracher et al. 2021 for WIS) as those sections are written -->
