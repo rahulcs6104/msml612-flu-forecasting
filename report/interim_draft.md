@@ -68,6 +68,23 @@ We implemented three baselines so the transformer has something meaningful to be
 
 PatchTST will be added as a fourth baseline in the next phase.
 
+### 3.3 Transformer model
+
+We wrote the model in plain PyTorch (`src/model.py`) and train it from random initialization. One model forecasts all 55 series at once.
+
+**Tokens.** The input is the last 52 weeks of all 55 series on the scaled log(1 + rate) axis. Following PatchTST (Nie et al., 2023), each series' window is cut into 13 non-overlapping patches of 4 weeks, and each patch is projected to a 128-dimensional token by a linear layer. Each token then gets four learned embeddings added to it: the region (11 values), the age group (5 values), the patch position (13 values), and the time of year, which is a sine/cosine pair of the MMWR week of the patch's last week passed through a linear layer. The time-of-year embedding lets the model tell the start of a season from the end of one even though seasons do not line up exactly with calendar weeks.
+
+**Two kinds of attention.** The input is a grid of 55 series × 13 patches. Each block applies two attention layers in turn:
+
+- *temporal attention:* the 13 tokens of one series attend to each other, so the model can use that series' own history;
+- *cross-series attention:* at each patch position, the 55 series attend to each other, so the forecast for, say, 65+ in HHS 4 can draw on the 0-4 and 5-24 series in the same region or other regions.
+
+Both are standard multi-head self-attention layers (4 heads) with a feed-forward layer (hidden size 256, GELU), pre-layer normalization and residual connections (Vaswani et al., 2017). The cross-series layer is the main difference from PatchTST, which treats every series independently. Its attention weights are saved so we can later check which age groups the model attends to (question 1). We use 3 blocks, for 1.17 million trainable parameters in total.
+
+**Output.** After the last block, the 13 tokens of each series are flattened and a separate linear head for each series maps them to the next 4 weeks. The head predicts the change from the last observed week rather than the level itself, so an untrained model starts out close to the naive forecast and training only has to learn the correction. Forecasts are converted back to rates with the inverse of the training-period scaler before scoring.
+
+**Training.** We minimize mean squared error on the scaled axis with AdamW (Loshchilov and Hutter, 2019; learning rate 5 × 10⁻⁴, weight decay 0.05), a cosine learning-rate schedule, batch size 32, dropout 0.2 and gradient clipping at 1.0. After each epoch we compute MAE on the validation season (2018-19) on the original rate scale, keep the weights with the lowest validation MAE, and stop after 30 epochs without improvement. Random seeds are fixed. Dropout and learning rate were chosen from a small grid (dropout 0.1, 0.2, 0.3; learning rate 10⁻³ and 5 × 10⁻⁴; d_model 64 and 128; 2 and 3 blocks) using validation MAE averaged over two seeds. The test seasons were not used for any of these choices. A training run usually takes 1 to 3 minutes on a laptop GPU (RTX 4070).
+
 ## 4. Progress So Far
 
 ### 4.1 Data pipeline (complete)
@@ -133,7 +150,22 @@ ARIMA is the best baseline at every horizon, and its advantage over the naive fo
 
 Errors are largest for the 5-24 group, which has the highest and sharpest peaks, and smallest for the two oldest groups. On the COVID-period seasons, the naive forecast is slightly better than ARIMA on MAE (0.108 vs. 0.111), which makes sense since ARIMA's learned seasonal pattern did not apply when flu disappeared.
 
-<!-- Ashwath: first transformer results (loss curve, first test MAE) go here as 4.4 -->
+### 4.4 First transformer results
+
+The first version of the transformer (`src/model.py`, `src/train.py`) trains end to end on the windows from `make_windows()` and writes its forecasts for the test and COVID-period seasons in the same format as the baselines (`results/predictions/transformer_v1.csv`).
+
+**Figure 5** (`results/figures/transformer_v1_loss.png`) shows the training curve. Training loss keeps falling, but validation MAE is lowest after only 3 epochs and then drifts up, and early stopping ends the run at epoch 33. The model overfits quickly, which is not surprising with 414 training windows. The validation curve is also noisy because it is a single season (49 windows), and the best validation MAE changed from 0.082 to 0.085 between seeds. Getting more out of the training data is the main thing we will work on next (see below).
+
+**Table 5.** Test error of the first transformer compared with the best baseline, all 55 series, seed 0.
+
+| Model | MAE, 1 wk | MAE, 2 wk | MAE, 3 wk | MAE, 4 wk | MAE, all | RMSE, all |
+|---|---|---|---|---|---|---|
+| ARIMA | **0.068** | 0.113 | 0.145 | 0.167 | 0.123 | 0.255 |
+| Transformer v1 | 0.070 | **0.107** | **0.131** | **0.149** | **0.114** | **0.233** |
+
+Even this first version beats ARIMA overall, with 7% lower MAE and 9% lower RMSE. The gain comes from the longer horizons: at 4 weeks ahead MAE is 11% lower than ARIMA, while at 1 week ahead ARIMA is still slightly better. The result is stable across seeds: over three seeds (0, 1, 2) test MAE is 0.114 ± 0.001 and RMSE 0.231 ± 0.002. By age group, test MAE is 0.099 for 0-4, 0.206 for 5-24, 0.138 for 25-49, 0.059 for 50-64 and 0.069 for 65+, lower than ARIMA in every group (Table 4). On the COVID-period seasons, MAE is 0.108, about the same as the naive forecast (0.108) and slightly better than ARIMA (0.111).
+
+These numbers are from a model we have barely tuned, so we see them as a starting point. Next steps for the model are: regularizing it further so it trains for more than a few epochs before overfitting (more dropout, one output head shared by all series instead of one per series, adding noise to the inputs), trying input lengths of 26 and 104 weeks, the variant without age groups that only sees the 11 region totals, a quantile output head so we can report WIS, and running every final configuration with three seeds.
 <!-- Anantha: evaluation code progress goes here as 4.5 -->
 
 ## 5. Challenges and Changes
@@ -156,7 +188,9 @@ We kept the healthcare focus but moved to time-series forecasting. A compact tra
 
 **Rahul Chithra Shiva.** Completed: wrote the revised project plan after the change of topic and set up the shared code repository. Built the data pipeline (`src/data.py`): downloading ILINet data from the Delphi API, validating it, building the 55 age-specific rate series, and the windowing and scaling functions used for model training. Did the exploratory analysis (`notebooks/01_eda.ipynb`), including the data summary and the peak-timing analysis by age group. Implemented and evaluated the naive, seasonal naive and ARIMA baselines (`src/baselines.py`). Wrote the introduction, objectives, data and baseline methodology, and challenges sections of this report. Next: a lag-correlation analysis between the 5-24 and 65+ groups to compare with the transformer's attention weights, final figures and tables, and putting together the final report and presentation.
 
-<!-- Ashwath and Anantha: add your own paragraphs here -->
+**Ashwath David.** Completed: designed and implemented the transformer (`src/model.py`): patch embeddings with region, age-group, position and time-of-year embeddings, blocks that alternate temporal and cross-series attention, and per-series forecast heads, with the cross-series attention weights exposed for the analysis in the next phase. Wrote the training script (`src/train.py`): scaling, windowing, AdamW with a cosine schedule, early stopping on validation MAE, the loss-curve figure, and forecasts written in the shared format so they are scored by the same code as the baselines. Ran a first small hyperparameter search on the validation season and trained the first model, which beats the ARIMA baseline on the test seasons. Wrote the transformer part of the methodology and the first transformer results in this report. Next: reduce overfitting and tune the model, the variant without age groups, a quantile output head with pinball loss, and the final runs with three seeds.
+
+<!-- Anantha: add your own paragraph here -->
 
 ## 8. References
 
@@ -166,9 +200,11 @@ We kept the healthcare focus but moved to time-series forecasting. A compact tra
 4. Centers for Disease Control and Prevention. FluView: Weekly U.S. Influenza Surveillance Report (ILINet). https://www.cdc.gov/fluview/
 5. CMU Delphi Group. Delphi Epidata API, FluView endpoint. https://cmu-delphi.github.io/delphi-epidata/api/fluview.html
 6. Hyndman, R. J., and Athanasopoulos, G. (2021). Forecasting: Principles and Practice, 3rd edition, Section 10.5 (dynamic harmonic regression). OTexts. https://otexts.com/fpp3/
-7. Nie, Y., Nguyen, N. H., Sinthong, P., and Kalagnanam, J. (2023). A Time Series is Worth 64 Words: Long-term Forecasting with Transformers. ICLR.
-8. Seabold, S., and Perktold, J. (2010). statsmodels: Econometric and Statistical Modeling with Python. Proceedings of the 9th Python in Science Conference.
-9. Vaswani, A., et al. (2017). Attention Is All You Need. NeurIPS.
-10. Wu, N., Green, B., Ben, X., and O'Banion, S. (2020). Deep Transformer Models for Time Series Forecasting: The Influenza Prevalence Case. arXiv:2001.08317.
+7. Loshchilov, I., and Hutter, F. (2019). Decoupled Weight Decay Regularization. ICLR.
+8. Nie, Y., Nguyen, N. H., Sinthong, P., and Kalagnanam, J. (2023). A Time Series is Worth 64 Words: Long-term Forecasting with Transformers. ICLR.
+9. Paszke, A., et al. (2019). PyTorch: An Imperative Style, High-Performance Deep Learning Library. NeurIPS.
+10. Seabold, S., and Perktold, J. (2010). statsmodels: Econometric and Statistical Modeling with Python. Proceedings of the 9th Python in Science Conference.
+11. Vaswani, A., et al. (2017). Attention Is All You Need. NeurIPS.
+12. Wu, N., Green, B., Ben, X., and O'Banion, S. (2020). Deep Transformer Models for Time Series Forecasting: The Influenza Prevalence Case. arXiv:2001.08317.
 
 <!-- Add references for the transformer, PyTorch and evaluation (e.g. Bracher et al. 2021 for WIS) as those sections are written -->
