@@ -68,6 +68,20 @@ We implemented three baselines so the transformer has something meaningful to be
 
 PatchTST will be added as a fourth baseline in the next phase.
 
+### 3.3 Evaluation
+
+All models are scored with the same evaluation code (`src/evaluate.py`). Each model supplies a CSV containing the split, forecast origin, target week, series, region, age group, horizon, observed rate and predicted rate. Predictions must be converted back to the original rate scale before evaluation. The evaluator does not transform or clip the values.
+
+For a set of N forecasts, we calculate mean absolute error (MAE) and root mean squared error (RMSE):
+
+  MAE = (1/N) × sum(|predicted rate - observed rate|)
+
+  RMSE = sqrt((1/N) × sum((predicted rate - observed rate)^2))
+
+Both metrics are in percentage points of the ILI rate. MAE describes the average absolute error, while RMSE gives more weight to large errors. We report them separately for the test and COVID-period splits, at each horizon from 1 to 4 weeks, for each age group, and for each age group at each horizon. Overall scores pool all forecast rows with equal weight. Overall RMSE is calculated from the pooled squared errors, rather than by averaging the RMSEs of individual groups. The tables include the number of forecasts behind each score.
+
+Before comparing models within a split, the evaluator checks that their forecast origins, targets, series and horizons match, and that their observed rates agree within a small numerical tolerance. Missing or non-finite values and duplicate forecast rows are rejected. These checks prevent a model from appearing better simply because it was evaluated on fewer or different forecasts. For transformer tuning, we will use the validation season and reserve the test and COVID-period splits for reporting performance.
+
 ## 4. Progress So Far
 
 ### 4.1 Data pipeline (complete)
@@ -134,7 +148,25 @@ ARIMA is the best baseline at every horizon, and its advantage over the naive fo
 Errors are largest for the 5-24 group, which has the highest and sharpest peaks, and smallest for the two oldest groups. On the COVID-period seasons, the naive forecast is slightly better than ARIMA on MAE (0.108 vs. 0.111), which makes sense since ARIMA's learned seasonal pattern did not apply when flu disappeared.
 
 <!-- Ashwath: first transformer results (loss curve, first test MAE) go here as 4.4 -->
-<!-- Anantha: evaluation code progress goes here as 4.5 -->
+
+### 4.5 Shared evaluation and combined results
+
+The shared evaluator is complete for point forecasts. It has been run on the committed naive, seasonal naive and ARIMA prediction files. The outputs are `results/tables/evaluation_metrics.csv`, `evaluation_metrics_by_age.csv` and `evaluation_metrics_by_age_horizon.csv`. They contain 30, 30 and 120 metric rows respectively, covering all three baselines and both evaluation splits.
+
+**Table 5.** Combined baseline scores across all four horizons and all 55 series. Errors are in percentage points of the ILI rate; forecast counts are per model.
+
+| Split | Model | MAE | RMSE | Forecasts |
+|---|---|---|---|---|
+| Test | Naive | 0.1404 | 0.2818 | 45,320 |
+| Test | Seasonal naive | 0.1963 | 0.3690 | 45,320 |
+| Test | ARIMA | 0.1229 | 0.2554 | 45,320 |
+| COVID period | Naive | 0.1076 | 0.2386 | 33,880 |
+| COVID period | Seasonal naive | 0.2990 | 0.5271 | 33,880 |
+| COVID period | ARIMA | 0.1106 | 0.2221 | 33,880 |
+
+The test counts correspond to 206 forecast origins × 55 series × 4 horizons; the COVID-period counts use 154 origins. Recomputing the metrics from the prediction files reproduces the existing baseline tables to their reported four decimal places. Checks with hand-calculated examples also confirmed the MAE/RMSE calculations, grouping and treatment of invalid inputs.
+
+ARIMA has the lowest overall test MAE and RMSE. During the COVID period, naive has slightly lower MAE than ARIMA, while ARIMA has lower RMSE. These are baseline comparisons only: transformer predictions are not yet available in the repository. Once Ashwath supplies them, we will run the same evaluator again and add the transformer to these tables.
 
 ## 5. Challenges and Changes
 
@@ -150,11 +182,26 @@ We kept the healthcare focus but moved to time-series forecasting. A compact tra
 - *Data revisions.* The CDC updates recent weeks after first release, so the same query can return slightly different numbers on different days. We committed a fixed snapshot to the repository so results are reproducible.
 - *ARIMA seasonality.* A seasonal ARIMA with a 52-week period took far too long to fit for 55 series and does not handle years with 53 MMWR weeks. We switched to Fourier terms for the seasonal pattern, which fits all 55 series in about four minutes.
 
-<!-- 6. Remaining Work and Timeline: Anantha -->
+## 6. Remaining Work and Timeline
+
+The immediate priority is to add the first transformer run to the interim report. Evaluation code and baseline comparison tables are ready, so this step only needs Ashwath's saved predictions in the shared format. The planned work is:
+
+| Target | Work | Responsible |
+|---|---|---|
+| Saturday, October 31 | Finish the first transformer run, loss curve and predictions; write the model methodology and section 4.4 | Ashwath |
+| Saturday, October 31 | Evaluate the transformer alongside the baselines and update section 4.5; finish individual report sections | Anantha, with all members reviewing their sections |
+| Sunday, November 1 | Review and assemble the interim report, then email it to the TA with Dr. Ayhan copied | Rahul, with team review |
+| Week of November 2 | Tune the transformer and implement the PatchTST baseline | Ashwath (tuning), Anantha (PatchTST) |
+| Week of November 9 | Run the age-input and cross-series attention comparisons, input-length/model-size/COVID-training ablations, and attention analysis | Ashwath (model variants), Anantha (evaluation and analysis), Rahul (lag correlations) |
+| Week of November 16 onward | Complete final runs, figures, report and presentation | All members |
+
+For the final experiments, we plan to report results over three random seeds and examine errors for the 65+ group separately. We will compare attention patterns with Rahul's lag-correlation analysis and test whether removing younger-age inputs changes 65+ forecast accuracy. Weighted interval score will be added if quantile forecasts are produced. The final report deadline has not yet been confirmed and will be checked against the course syllabus.
 
 ## 7. Individual Contributions
 
 **Rahul Chithra Shiva.** Completed: wrote the revised project plan after the change of topic and set up the shared code repository. Built the data pipeline (`src/data.py`): downloading ILINet data from the Delphi API, validating it, building the 55 age-specific rate series, and the windowing and scaling functions used for model training. Did the exploratory analysis (`notebooks/01_eda.ipynb`), including the data summary and the peak-timing analysis by age group. Implemented and evaluated the naive, seasonal naive and ARIMA baselines (`src/baselines.py`). Wrote the introduction, objectives, data and baseline methodology, and challenges sections of this report. Next: a lag-correlation analysis between the 5-24 and 65+ groups to compare with the transformer's attention weights, final figures and tables, and putting together the final report and presentation.
+
+**Anantha Aksshaj Erigisetty.** Completed: implemented the shared point-forecast evaluator (`src/evaluate.py`) to calculate MAE and RMSE by split, horizon, age group and age group/horizon combination, with forecast counts and checks for invalid rows and matching model coverage. Ran it on Rahul's saved baseline predictions and generated the combined evaluation tables, checking that the results reproduce the existing baseline metrics. Wrote the evaluation methodology, section 4.5 and the remaining work and timeline section. Next: evaluate Ashwath's transformer predictions when available, then implement the PatchTST baseline, extend evaluation to quantiles if produced, and carry out the ablations and attention analysis.
 
 <!-- Ashwath and Anantha: add your own paragraphs here -->
 
