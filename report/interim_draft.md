@@ -2,18 +2,18 @@
 
 **Course:** MSML612 Deep Learning, Fall 2026
 **Team:** Rahul Chithra Shiva, Ashwath David, Anantha Aksshaj Erigisetty
-**Submitted:** November 1, 2026
+**Submitted:** 1 November 2026
 **Code:** https://github.com/rahulcs6104/msml612-flu-forecasting
 
 ---
 
 ## 1. Introduction and Problem Statement
 
-Between 2010 and 2020, seasonal influenza caused between 9 and 41 million illnesses and 12,000 to 52,000 deaths in the US each year (CDC), and the burden falls hardest on adults over 65. Hospitals and public health departments plan staffing, beds and vaccine campaigns around how big a flu season will be and when it will peak, so even a forecast that is one or two weeks earlier or more accurate has practical value. The CDC has run a yearly flu forecasting challenge, FluSight, since the 2013-14 season for this reason (Biggerstaff et al., 2016).
+Between 2010 and 2025, seasonal influenza caused an estimated 9.4 to 51 million illnesses and 6,300 to 52,000 deaths in the US each year (CDC, 2026a). Adults over 65 carry most of the severe burden: in the 2024-25 season they accounted for 57% of flu hospitalisations and 71% of flu deaths (CDC, 2026b). Hospitals and public health departments plan staffing, beds and vaccine campaigns around how big a flu season will be and when it will peak, so even a forecast that is one or two weeks earlier or more accurate has practical value. The CDC has run a yearly flu forecasting challenge, FluSight, since the 2013-14 season for this reason (Biggerstaff et al., 2016).
 
-Most flu forecasting work, including the deep learning models we looked at, predicts one number per region: the overall percentage of doctor visits that are for influenza-like illness (ILI). But flu does not hit every age group at the same time. Studies of US surveillance data have found that young children often show increases in flu activity before adults do (Brownstein et al., 2005). If that pattern is real and consistent, a model that sees each age group separately should be able to use the younger groups as an early signal for the older ones.
+The flu forecasting work we looked at, including transformer models (Wu et al., 2020), predicts one number per location: the overall percentage of doctor visits that are for influenza-like illness (ILI). But flu does not hit every age group at the same time. A study of hospital and clinic visits in Massachusetts found that younger children came in with respiratory illness earlier in the season than older patients, with 3 to 4 year olds consistently the earliest group (Brownstein et al., 2005). If that pattern is real and consistent, a model that sees each age group separately should be able to use the younger groups as an early signal for the older ones.
 
-The CDC's ILINet surveillance system has reported ILI visits by age group for every US region since 2009, but forecasting models rarely use this breakdown. Our problem is:
+The CDC's ILINet surveillance system has reported ILI visits by age group for every US region since 2009, but the forecasting models we looked at do not use this breakdown. Our problem is:
 
 > **Can a compact transformer, trained from scratch on age-specific ILI data for all US regions, learn how flu moves between age groups and use it to forecast flu activity 1 to 4 weeks ahead, especially for adults 65 and older?**
 
@@ -29,7 +29,7 @@ The CDC's ILINet surveillance system has reported ILI visits by age group for ev
 
 **In scope:** weekly ILI rates from CDC ILINet, national level and the 10 HHS regions, five age groups, forecasts 1 to 4 weeks ahead, point forecasts first and quantile forecasts if time allows.
 
-**Out of scope:** state-level data (several states have gaps), hospitalization or lab-confirmed flu data, other diseases such as COVID-19 or RSV, real-time forecasting during the current season, and pretrained or fine-tuned foundation models. Everything we train is trained from scratch.
+**Out of scope:** state-level data (several states have gaps), hospitalisation or lab-confirmed flu data, other diseases such as COVID-19 or RSV, real-time forecasting during the current season, and pretrained or fine-tuned foundation models. Everything we train is trained from scratch.
 
 ## 3. Methodology
 
@@ -37,13 +37,13 @@ The CDC's ILINet surveillance system has reported ILI visits by age group for ev
 
 **Source.** We use CDC ILINet data through the CMU Delphi Epidata API (`fluview` endpoint). It is public, needs no account and has one row per region per week with the number of ILI visits in each age group, the total number of patient visits and the number of reporting providers.
 
-**Age groups and period.** ILINet changed its age bands in 2009. The five bands we use (0-4, 5-24, 25-49, 50-64 and 65+) start in epiweek 40 of 2009, so our data starts there. We downloaded a snapshot on October 29, 2026 that runs to epiweek 41 of 2026: 889 weeks for each of the 11 regions (national plus HHS regions 1 to 10). There are no missing weeks and no missing values in any of the five age groups.
+**Age groups and period.** Until epiweek 39 of 2009 ILINet had a single 25-64 age band, which was then split into 25-49 and 50-64. The five bands we use (0-4, 5-24, 25-49, 50-64 and 65+) therefore start in epiweek 40 of 2009, so our data starts there. We downloaded a snapshot on 29 October 2026 that runs to epiweek 41 of 2026: 889 weeks for each of the 11 regions (national plus HHS regions 1 to 10). There are no missing weeks and no missing values in any of the five age groups.
 
-**Target variable.** ILINet does not report total visits per age group, only ILI visits. We divide each age group's ILI visits by the region's total patient visits:
+**Target variable.** The public ILINet data has ILI visits per age group but not total visits per age group. We divide each age group's ILI visits by the region's total patient visits:
 
   rate = 100 × (ILI visits in age group) / (all patient visits in region)
 
-The five rates add up to the region's unweighted ILI percentage. Using a rate instead of a raw count matters because the number of reporting providers changed a lot over 17 years. This gives us 55 weekly series, one for each region and age group.
+The five rates add up to the region's unweighted ILI percentage. Using a rate instead of a raw count matters because the number of reporting providers changed a lot over 17 years (from 1,170 to 4,371 per week nationally). This gives us 55 weekly series, one for each region and age group.
 
 **Splits.** We split by flu season (MMWR week 40 to week 39) so that no season is split between training and testing:
 
@@ -56,7 +56,7 @@ The five rates add up to the region's unweighted ILI percentage. Using a rate in
 
 Flu activity almost disappeared during 2020-21 and was unusual in the seasons around it, so we keep the COVID period out of training and report results on it separately as a stress test. The 2009-10 season was the H1N1 pandemic, which is also unusual, but we keep it in training since it is real flu activity.
 
-**Model inputs.** Each training example uses the last 52 weeks of all 55 series as input and the next 4 weeks as the target. Windows are only kept if all four target weeks fall inside the split, which gives 414 training, 49 validation, 206 test and 154 COVID-period windows. For the neural models, each series is transformed with log(1 + rate) and standardized using the mean and standard deviation from the training weeks only, so no information from the test seasons leaks into training.
+**Model inputs.** Each training example uses the last 52 weeks of all 55 series as input and the next 4 weeks as the target. Windows are only kept if all four target weeks fall inside the split, which gives 414 training, 49 validation, 206 test and 154 COVID-period windows. For the neural models, each series is transformed with log(1 + rate) and standardised using the mean and standard deviation from the training weeks only, so no information from the test seasons leaks into training.
 
 ### 3.2 Baselines
 
@@ -64,13 +64,13 @@ We implemented three baselines so the transformer has something meaningful to be
 
 - **Naive:** every future week equals the last observed week.
 - **Seasonal naive:** each future week equals the same week one season (52 weeks) earlier.
-- **ARIMA:** one model per series on log(1 + rate). A standard seasonal ARIMA with a 52-week period is very slow to fit and does not handle the 52.18-week average year, so we model seasonality with Fourier terms (three sine/cosine pairs of the week of the year) as regressors. The (p, d, q) order is chosen for each series by AIC on the training weeks, from p in {1, 2, 3}, d in {0, 1} and q in {0, 1}. Parameters are fixed after training. At each forecast week the model is updated with the observed data up to that week and forecasts the next four weeks.
+- **ARIMA:** one model per series on log(1 + rate), fitted with statsmodels (Seabold and Perktold, 2010). Seasonal ARIMA is not a good fit for weekly data with a season of about 52 weeks, so as recommended by Hyndman and Athanasopoulos (2021) we use harmonic regression: seasonality is modelled with Fourier terms (three sine/cosine pairs with a period of 52.18 weeks) as regressors. The (p, d, q) order is chosen for each series by AIC on the training weeks, from p in {1, 2, 3}, d in {0, 1} and q in {0, 1}. Parameters are fixed after training. At each forecast week the model is updated with the observed data up to that week and forecasts the next four weeks.
 
 PatchTST will be added as a fourth baseline in the next phase.
 
 ### 3.3 Transformer model
 
-We wrote the model in plain PyTorch (`src/model.py`) and train it from random initialization. One model forecasts all 55 series at once.
+We wrote the model in plain PyTorch (Paszke et al., 2019; `src/model.py`) and train it from random initialisation. One model forecasts all 55 series at once.
 
 **Tokens.** The input is the last 52 weeks of all 55 series on the scaled log(1 + rate) axis. Following PatchTST (Nie et al., 2023), each series' window is cut into 13 non-overlapping patches of 4 weeks, and each patch is projected to a 128-dimensional token by a linear layer. Each token then gets four learned embeddings added to it: the region (11 values), the age group (5 values), the patch position (13 values), and the time of year, which is a sine/cosine pair of the MMWR week of the patch's last week passed through a linear layer. The time-of-year embedding lets the model tell the start of a season from the end of one even though seasons do not line up exactly with calendar weeks.
 
@@ -79,11 +79,11 @@ We wrote the model in plain PyTorch (`src/model.py`) and train it from random in
 - *temporal attention:* the 13 tokens of one series attend to each other, so the model can use that series' own history;
 - *cross-series attention:* at each patch position, the 55 series attend to each other, so the forecast for, say, 65+ in HHS 4 can draw on the 0-4 and 5-24 series in the same region or other regions.
 
-Both are standard multi-head self-attention layers (4 heads) with a feed-forward layer (hidden size 256, GELU), pre-layer normalization and residual connections (Vaswani et al., 2017). The cross-series layer is the main difference from PatchTST, which treats every series independently. Its attention weights are saved so we can later check which age groups the model attends to (question 1). We use 3 blocks, for 1.17 million trainable parameters in total.
+Both are standard multi-head self-attention layers (4 heads) with a feed-forward layer (hidden size 256, GELU), pre-layer normalisation and residual connections (Vaswani et al., 2017). The cross-series layer is the main difference from PatchTST, which treats every series independently. Its attention weights can be read out from the model so we can later check which age groups the model attends to (question 1). We use 3 blocks, for 1.17 million trainable parameters in total.
 
 **Output.** After the last block, the 13 tokens of each series are flattened and a separate linear head for each series maps them to the next 4 weeks. The head predicts the change from the last observed week rather than the level itself, so an untrained model starts out close to the naive forecast and training only has to learn the correction. Forecasts are converted back to rates with the inverse of the training-period scaler before scoring.
 
-**Training.** We minimize mean squared error on the scaled axis with AdamW (Loshchilov and Hutter, 2019; learning rate 5 × 10⁻⁴, weight decay 0.05), a cosine learning-rate schedule, batch size 32, dropout 0.2 and gradient clipping at 1.0. After each epoch we compute MAE on the validation season (2018-19) on the original rate scale, keep the weights with the lowest validation MAE, and stop after 30 epochs without improvement. Random seeds are fixed. Dropout and learning rate were chosen from a small grid (dropout 0.1, 0.2, 0.3; learning rate 10⁻³ and 5 × 10⁻⁴; d_model 64 and 128; 2 and 3 blocks) using validation MAE averaged over two seeds. The test seasons were not used for any of these choices. A training run usually takes 1 to 3 minutes on a laptop GPU (RTX 4070).
+**Training.** We minimise mean squared error on the scaled axis with AdamW (Loshchilov and Hutter, 2019; learning rate 5 × 10⁻⁴, weight decay 0.05), a cosine learning-rate schedule, batch size 32, dropout 0.2 and gradient clipping at 1.0. After each epoch we compute MAE on the validation season (2018-19) on the original rate scale, keep the weights with the lowest validation MAE, and stop after 30 epochs without improvement. Random seeds are fixed. Dropout and learning rate were chosen from a small grid (dropout 0.1, 0.2, 0.3; learning rate 10⁻³ and 5 × 10⁻⁴; d_model 64 and 128; 2 and 3 blocks) using validation MAE averaged over two seeds. The test seasons were not used for any of these choices. A training run usually takes 1 to 3 minutes on a laptop GPU (RTX 4070).
 
 ### 3.4 Evaluation
 
@@ -98,6 +98,10 @@ For a set of N forecasts, we calculate mean absolute error (MAE) and root mean s
 Both metrics are in percentage points of the ILI rate. MAE describes the average absolute error, while RMSE gives more weight to large errors. We report them separately for the test and COVID-period splits, at each horizon from 1 to 4 weeks, for each age group, and for each age group at each horizon. Overall scores pool all forecast rows with equal weight. Overall RMSE is calculated from the pooled squared errors, rather than by averaging the RMSEs of individual groups. The tables include the number of forecasts behind each score.
 
 Before comparing models within a split, the evaluator checks that their forecast origins, targets, series and horizons match, and that their observed rates agree within a small numerical tolerance. Missing or non-finite values and duplicate forecast rows are rejected. These checks prevent a model from appearing better simply because it was evaluated on fewer or different forecasts. For transformer tuning, we will use the validation season and reserve the test and COVID-period splits for reporting performance.
+
+### 3.5 Tools and system design
+
+We use Python 3.11, PyTorch, pandas, NumPy, statsmodels and matplotlib. Training runs on our own laptops, and Google Colab is enough if needed. The project is a simple pipeline where each step is a separate script: `src/data.py` builds the dataset, `src/baselines.py` and `src/train.py` write forecasts in one shared CSV format, and `src/evaluate.py` scores every forecast file with the same code. The code is kept in a shared GitHub repository and changes are merged through pull requests.
 
 ## 4. Progress So Far
 
@@ -121,15 +125,15 @@ Before comparing models within a split, the evaluator checks that their forecast
 | HHS 9 | 889 | 247 | 155,375 | 0 | 0 |
 | HHS 10 | 889 | 133 | 57,146 | 0 | 31 |
 
-The only data quality issue is a small number of zero counts in summer weeks in HHS regions 7 and 10, the two regions with the fewest providers. The log(1 + rate) transform handles these without any special treatment.
+The main data quality issue is a small number of zero counts in HHS regions 7 and 10, the two regions with the fewest providers. All of them fall between 2010 and 2018, and almost all are in the summer months. The log(1 + rate) transform handles these without any special treatment.
 
 ### 4.2 Exploratory analysis (complete)
 
-**Figure 1** (`results/figures/national_rates_by_age.png`) shows the national ILI rate for each age group over the full period. Every age group follows the same yearly cycle, but the 5-24 group has by far the highest peaks (above 4% of all visits during the 2009 pandemic and around 2 to 3% in most seasons), while the 50-64 and 65+ groups stay much lower. The collapse in flu activity during 2020-21 is clearly visible, which supports keeping those seasons out of training.
+**Figure 1** (`results/figures/national_rates_by_age.png`) shows the national ILI rate for each age group over the full period. Every age group follows the same yearly cycle, but the 5-24 group has by far the highest peaks (above 4% of all visits during the 2009 pandemic and above 2% in 10 of the 16 seasons after it), while the 50-64 and 65+ groups never go above 1.3%. The collapse in flu activity during 2020-21 is clearly visible, which supports keeping those seasons out of training.
 
 **Figure 2** (`results/figures/season_2017_18_by_age.png`) zooms in on the severe 2017-18 season with each age group scaled to its own peak. In that season the 0-4 group started rising several weeks before the others and peaked first (week 52), the 65+ group peaked one week later, and the 5-24, 25-49 and 50-64 groups peaked around weeks 4 to 6.
 
-**Figure 3** (`results/figures/peak_timing_vs_65plus.png`) generalizes this. For every region and season (excluding 2020-21 and 2021-22, 165 region-seasons in total), we found the week each age group peaked and compared it with the week the 65+ group peaked:
+**Figure 3** (`results/figures/peak_timing_vs_65plus.png`) generalises this. For every region and season (excluding 2020-21 and 2021-22, 165 region-seasons in total), we found the week each age group peaked and compared it with the week the 65+ group peaked:
 
 **Table 2.** Peak week of each age group relative to the 65+ peak.
 
@@ -140,7 +144,7 @@ The only data quality issue is a small number of zero counts in summer weeks in 
 | 25-49 | 0 | +0.2 | 37% |
 | 50-64 | 0 | +0.3 | 22% |
 
-Negative numbers mean the group peaked earlier than 65+. Young children (0-4) show the clearest lead: they peaked first in almost two out of three region-seasons. The 5-24 group also peaks a week earlier in the median, but the pattern is weaker and noisier than we expected, with a number of seasons where it peaked several weeks later. Adults 25 to 64 usually peak in the same week as the 65+ group. This tells us the "younger groups lead" signal exists in the data, but it is not strong enough that a simple rule would capture it, which is what we hope the transformer can learn.
+Negative numbers mean the group peaked earlier than 65+. Young children (0-4) show the clearest lead: they peaked before 65+ in almost two out of three region-seasons, which fits the Massachusetts finding above. The 5-24 group also peaks a week earlier in the median, but the pattern is weaker and noisier than we expected, and in 52 of the 165 region-seasons it peaked three or more weeks after 65+. Adults 25 to 64 usually peak in the same week as the 65+ group. This tells us the "younger groups lead" signal exists in the data, but it is not strong enough that a simple rule would capture it, which is what we hope the transformer can learn.
 
 ### 4.3 Baseline results (complete)
 
@@ -150,7 +154,7 @@ Negative numbers mean the group peaked earlier than 65+. Young children (0-4) sh
 |---|---|---|---|---|---|---|
 | Naive | 0.073 | 0.124 | 0.165 | 0.199 | 0.140 | 0.282 |
 | Seasonal naive | 0.197 | 0.197 | 0.196 | 0.195 | 0.196 | 0.369 |
-| ARIMA | **0.068** | **0.113** | **0.145** | **0.167** | **0.123** | **0.255** |
+| ARIMA | **0.068** | **0.113** | **0.144** | **0.166** | **0.123** | **0.255** |
 
 ARIMA is the best baseline at every horizon, and its advantage over the naive forecast grows from 7% at one week ahead to 16% at four weeks ahead (**Figure 4**, `results/figures/baseline_mae_by_horizon.png`). Seasonal naive does poorly because flu seasons start and peak at different times every year, so last year's curve is a weak guide. The ARIMA numbers are the main target for our transformer.
 
@@ -162,7 +166,7 @@ ARIMA is the best baseline at every horizon, and its advantage over the naive fo
 | Seasonal naive | 0.185 | 0.343 | 0.247 | 0.103 | 0.104 |
 | ARIMA | 0.105 | 0.212 | 0.161 | 0.065 | 0.073 |
 
-Errors are largest for the 5-24 group, which has the highest and sharpest peaks, and smallest for the two oldest groups. On the COVID-period seasons, the naive forecast is slightly better than ARIMA on MAE (0.108 vs. 0.111), which makes sense since ARIMA's learned seasonal pattern did not apply when flu disappeared.
+Errors are largest for the 5-24 group, which has the highest and sharpest peaks, and smallest for the two oldest groups. On the COVID-period seasons, the naive forecast is slightly better than ARIMA on MAE (0.108 vs. 0.111), probably because ARIMA's learned seasonal pattern did not apply when flu disappeared.
 
 ### 4.4 First transformer results
 
@@ -174,12 +178,12 @@ The first version of the transformer (`src/model.py`, `src/train.py`) trains end
 
 | Model | MAE, 1 wk | MAE, 2 wk | MAE, 3 wk | MAE, 4 wk | MAE, all | RMSE, all |
 |---|---|---|---|---|---|---|
-| ARIMA | **0.068** | 0.113 | 0.145 | 0.167 | 0.123 | 0.255 |
+| ARIMA | **0.068** | 0.113 | 0.144 | 0.166 | 0.123 | 0.255 |
 | Transformer v1 | 0.070 | **0.107** | **0.131** | **0.149** | **0.114** | **0.233** |
 
 Even this first version beats ARIMA overall, with 7% lower MAE and 9% lower RMSE. The gain comes from the longer horizons: at 4 weeks ahead MAE is 11% lower than ARIMA, while at 1 week ahead ARIMA is still slightly better. The result is stable across seeds: over three seeds (0, 1, 2) test MAE is 0.114 ± 0.001 and RMSE 0.231 ± 0.002. By age group, test MAE is 0.099 for 0-4, 0.206 for 5-24, 0.138 for 25-49, 0.059 for 50-64 and 0.069 for 65+, lower than ARIMA in every group (Table 4). On the COVID-period seasons, MAE is 0.108, about the same as the naive forecast (0.108) and slightly better than ARIMA (0.111).
 
-These numbers are from a model we have barely tuned, so we see them as a starting point. Next steps for the model are: regularizing it further so it trains for more than a few epochs before overfitting (more dropout, one output head shared by all series instead of one per series, adding noise to the inputs), trying input lengths of 26 and 104 weeks, the variant without age groups that only sees the 11 region totals, a quantile output head so we can report WIS, and running every final configuration with three seeds.
+These numbers are from a model we have barely tuned, so we see them as a starting point. Next steps for the model are: regularising it further so it trains for more than a few epochs before overfitting (more dropout, one output head shared by all series instead of one per series, adding noise to the inputs), trying input lengths of 26 and 104 weeks, the variant without age groups that only sees the 11 region totals, a quantile output head so we can report WIS, and running every final configuration with three seeds.
 
 ### 4.5 Shared evaluation and combined results
 
@@ -204,17 +208,18 @@ Among the baselines, ARIMA has the lowest overall test MAE and RMSE. The transfo
 
 ## 5. Challenges and Changes
 
-**Change of project.** Our original proposal (submitted October 8) was to fine-tune a pretrained BERT-style embedding model, BGE-base, with a contrastive loss for healthcare text retrieval. We would have trained on medical question-answer pairs from PubMedQA and MedQuAD and tested on medical retrieval benchmarks from BEIR. The TA pointed out that, although the plan was clear, a retrieval task does not fall under either of the two project types for this course, time-series prediction or image generation with diffusion models. When we discussed it with Dr. Ayhan, he explained two further problems. First, fine-tuning a pretrained model is not the same as training one, and the project requires us to train a transformer or diffusion model ourselves. Second, training a BERT-style model from scratch would need a very large medical text corpus, a specialized vocabulary and a lot of compute, which is not realistic for a class project. He suggested working with a more compact transformer so we can experiment with the training process directly, and reminded us that the project needs to add something new even when it builds on existing models.
+**Change of project.** Our original proposal (submitted on 8 October) was to fine-tune a pretrained BERT-style embedding model, BGE-base, with a contrastive loss for healthcare text retrieval. We would have trained on medical question-answer pairs from PubMedQA and MedQuAD and tested on medical retrieval benchmarks from BEIR. The TA pointed out that, although the plan was clear, a retrieval task does not fall under either of the two project types for this course, time-series prediction or image generation with diffusion models. When we discussed it with Dr. Ayhan, he explained two further problems. First, fine-tuning a pretrained model is not the same as training one, and the project requires us to train a transformer or diffusion model ourselves. Second, training a BERT-style model from scratch on medical data is computationally expensive and needs a highly specialised vocabulary, so it would be very inefficient in time and cost. He suggested working with a more compact transformer so we can experiment with the training process directly, and reminded us that the project needs to add something new even when it builds on existing models.
 
-We kept the healthcare focus but moved to time-series forecasting. A compact transformer trained from scratch on weekly flu surveillance data fits the course requirements, can be trained on a laptop or Colab, and lets us run the kind of training experiments and ablations Dr. Ayhan described. The age-group angle is what we add on top of existing flu forecasting work. Dr. Ayhan confirmed this was a viable path on October 29. Because of the late change, we are starting about three weeks behind the original schedule, so we have narrowed the scope to what we can finish well: 11 regions instead of all states, and point forecasts first, with quantile forecasts as an extension.
+We kept the healthcare focus but moved to time-series forecasting. A compact transformer trained from scratch on weekly flu surveillance data fits the course requirements, can be trained on a laptop or Colab, and lets us run the kind of training experiments and ablations Dr. Ayhan described. The age-group angle is what we add on top of existing flu forecasting work. Dr. Ayhan confirmed this was a viable path on 29 October. Because of the late change, we are starting about three weeks behind the original schedule, so we have kept the scope to what we can finish well: 11 regions instead of all states, and point forecasts first, with quantile forecasts as an extension.
 
 **Data challenges.**
 
-- *Age bands changed in 2009.* Before epiweek 40 of 2009, ILINet used different age groups, so we cannot use the 1997 to 2009 data. This leaves us about 17 seasons, which is a small dataset for a neural network. We handle it by training one model on all 55 series together rather than one model per series, which gives the model about 23,000 series-windows to learn from, and by keeping the model small.
-- *No age-specific visit totals.* ILINet only reports total visits, not visits per age group, so our rates are "share of all visits" rather than a true per-age rate. This is the standard way to use this data and is consistent across all weeks, but it means the rates for different age groups are partly driven by how many patients of each age visit a doctor in general.
+- *Age bands changed in 2009.* Before epiweek 40 of 2009, ILINet did not have separate 25-49 and 50-64 bands, so we cannot use the 1997 to 2009 data. This leaves us about 17 seasons, which is a small dataset for a neural network. We handle it by training one model on all 55 series together rather than one model per series, which gives about 23,000 series-windows (414 windows × 55 series), and by keeping the model small.
+- *No age-specific visit totals.* The public data only has total visits, not visits per age group, so our rates are "share of all visits" rather than a true per-age rate. This is consistent across all weeks, but it means the rates for different age groups are partly driven by how many patients of each age visit a doctor in general.
 - *The COVID seasons.* Flu nearly vanished in 2020-21, and the seasons on either side were unusual. Rather than drop them entirely, we keep them out of training and use them as a separate stress test. In the next phase we will also try adding them to training to see whether it helps or hurts.
 - *Data revisions.* The CDC updates recent weeks after first release, so the same query can return slightly different numbers on different days. We committed a fixed snapshot to the repository so results are reproducible.
-- *ARIMA seasonality.* A seasonal ARIMA with a 52-week period took far too long to fit for 55 series and does not handle years with 53 MMWR weeks. We switched to Fourier terms for the seasonal pattern, which fits all 55 series in about four minutes.
+- *Mislabelled age fields in the API documentation.* The Delphi documentation page lists `num_age_2` to `num_age_5` as 25-49, 50-64, 65+ and unknown, which does not match the data: `num_age_2` stops at epiweek 39 of 2009, exactly when `num_age_3` and `num_age_4` start. Delphi's data ingestion code shows the fields are really 25-64 (old band), 25-49, 50-64 and 65+, so we used those labels. The five fields we use add up to the total ILI count in every row.
+- *ARIMA seasonality.* A season of about 52 weeks, with some years having 53 MMWR weeks, does not suit a standard seasonal ARIMA. We used Fourier terms for the seasonal pattern instead, and all 55 series fit in about four minutes.
 
 ## 6. Remaining Work and Timeline
 
@@ -222,13 +227,14 @@ The first transformer run and its evaluation against the baselines are finished 
 
 | Target | Work | Responsible |
 |---|---|---|
-| Saturday, October 31 | Final review of all report sections | All members |
-| Sunday, November 1 | Review and assemble the interim report, then email it to the TA with Dr. Ayhan copied | Rahul, with team review |
-| Week of November 2 | Tune the transformer and implement the PatchTST baseline | Ashwath (tuning), Anantha (PatchTST) |
-| Week of November 9 | Run the age-input and cross-series attention comparisons, input-length/model-size/COVID-training ablations, and attention analysis | Ashwath (model variants), Anantha (evaluation and analysis), Rahul (lag correlations) |
-| Week of November 16 onward | Complete final runs, figures, report and presentation | All members |
+| Sunday, 1 November | Interim report submitted to the TA, with Dr. Ayhan copied | Rahul, with team review |
+| Week of 2 November | Tune the transformer and implement the PatchTST baseline | Ashwath (tuning), Anantha (PatchTST) |
+| Week of 9 November | Run the age-input and cross-series attention comparisons, input-length/model-size/COVID-training ablations, and attention analysis | Ashwath (model variants), Anantha (evaluation and analysis), Rahul (lag correlations) |
+| Week of 16 November | Complete final runs with three seeds, figures and tables | All members |
+| By 3 December | Finish the group presentation (presentation dates are 3 and 10 December) | All members |
+| 10 December | Submit the final report | All members |
 
-For the final experiments, we plan to report results over three random seeds and examine errors for the 65+ group separately. We will compare attention patterns with Rahul's lag-correlation analysis and test whether removing younger-age inputs changes 65+ forecast accuracy. Weighted interval score will be added if quantile forecasts are produced. The final report deadline has not yet been confirmed and will be checked against the course syllabus.
+For the final experiments, we plan to report results over three random seeds and examine errors for the 65+ group separately. We will compare attention patterns with Rahul's lag-correlation analysis and test whether removing younger-age inputs changes 65+ forecast accuracy. Weighted interval score will be added if quantile forecasts are produced.
 
 ## 7. Individual Contributions
 
@@ -242,14 +248,14 @@ For the final experiments, we plan to report results over three random seeds and
 
 1. Biggerstaff, M., et al. (2016). Results from the Centers for Disease Control and Prevention's Predict the 2013-2014 Influenza Season Challenge. BMC Infectious Diseases, 16, 357.
 2. Brownstein, J. S., Kleinman, K. P., and Mandl, K. D. (2005). Identifying Pediatric Age Groups for Influenza Vaccination Using a Real-Time Regional Surveillance System. American Journal of Epidemiology, 162(7), 686-693.
-3. Centers for Disease Control and Prevention. Disease Burden of Flu. https://www.cdc.gov/flu-burden/
-4. Centers for Disease Control and Prevention. FluView: Weekly U.S. Influenza Surveillance Report (ILINet). https://www.cdc.gov/fluview/
-5. CMU Delphi Group. Delphi Epidata API, FluView endpoint. https://cmu-delphi.github.io/delphi-epidata/api/fluview.html
-6. Hyndman, R. J., and Athanasopoulos, G. (2021). Forecasting: Principles and Practice, 3rd edition, Section 10.5 (dynamic harmonic regression). OTexts. https://otexts.com/fpp3/
-7. Loshchilov, I., and Hutter, F. (2019). Decoupled Weight Decay Regularization. ICLR.
-8. Nie, Y., Nguyen, N. H., Sinthong, P., and Kalagnanam, J. (2023). A Time Series is Worth 64 Words: Long-term Forecasting with Transformers. ICLR.
-9. Paszke, A., et al. (2019). PyTorch: An Imperative Style, High-Performance Deep Learning Library. NeurIPS.
-10. Seabold, S., and Perktold, J. (2010). statsmodels: Econometric and Statistical Modeling with Python. Proceedings of the 9th Python in Science Conference.
-11. Vaswani, A., et al. (2017). Attention Is All You Need. NeurIPS.
-12. Wu, N., Green, B., Ben, X., and O'Banion, S. (2020). Deep Transformer Models for Time Series Forecasting: The Influenza Prevalence Case. arXiv:2001.08317.
-
+3. Centers for Disease Control and Prevention (2026a). About Estimated Flu Burden. https://www.cdc.gov/flu-burden/php/about/index.html (accessed 1 November 2026).
+4. Centers for Disease Control and Prevention (2026b). 2024-2025 Influenza Season Summary: Severity, Disease Burden, and Burden Prevented. https://www.cdc.gov/flu-burden/php/data-vis-vac/2024-2025-prevented.html (accessed 1 November 2026).
+5. Centers for Disease Control and Prevention. U.S. Influenza Surveillance: Purpose and Methods (FluView, ILINet). https://www.cdc.gov/fluview/overview/index.html (accessed 1 November 2026).
+6. CMU Delphi Group. Delphi Epidata API, FluView endpoint. https://cmu-delphi.github.io/delphi-epidata/api/fluview.html (accessed 1 November 2026). Data ingestion code: https://github.com/cmu-delphi/delphi-epidata
+7. Hyndman, R. J., and Athanasopoulos, G. (2021). Forecasting: Principles and Practice, 3rd edition, Section 10.5 (Dynamic harmonic regression). OTexts. https://otexts.com/fpp3/
+8. Loshchilov, I., and Hutter, F. (2019). Decoupled Weight Decay Regularization. ICLR.
+9. Nie, Y., Nguyen, N. H., Sinthong, P., and Kalagnanam, J. (2023). A Time Series is Worth 64 Words: Long-term Forecasting with Transformers. ICLR.
+10. Paszke, A., et al. (2019). PyTorch: An Imperative Style, High-Performance Deep Learning Library. Advances in Neural Information Processing Systems 32 (NeurIPS 2019).
+11. Seabold, S., and Perktold, J. (2010). Statsmodels: Econometric and Statistical Modeling with Python. Proceedings of the 9th Python in Science Conference, 92-96.
+12. Vaswani, A., et al. (2017). Attention Is All You Need. Advances in Neural Information Processing Systems 30 (NIPS 2017).
+13. Wu, N., Green, B., Ben, X., and O'Banion, S. (2020). Deep Transformer Models for Time Series Forecasting: The Influenza Prevalence Case. arXiv:2001.08317.
