@@ -1,8 +1,12 @@
-"""Score saved point forecasts on the original ILI rate scale.
+"""Score saved point and quantile forecasts on the original ILI rate scale.
 
 Run `python -m src.evaluate` to score all CSVs in results/predictions/, or
 pass specific files: `python -m src.evaluate results/predictions/naive.csv`.
 Use --output-dir to choose where the metric tables are saved.
+Optional q10/q90 columns enable WIS for the central 80% interval. With these
+columns, y_pred must be the median unless a separate q50 column is supplied.
+Point-only files keep the original output schema. Mixed comparisons report
+blank WIS and n_wis=0 for models without quantiles.
 """
 import argparse
 from pathlib import Path
@@ -15,6 +19,43 @@ PRED_DIR = ROOT / "results" / "predictions"
 TABLE_DIR = ROOT / "results" / "tables"
 KEY = ["split", "origin_epiweek", "target_epiweek", "series", "horizon"]
 REQUIRED = KEY + ["region", "age_group", "y_true", "y_pred"]
+
+
+def weighted_interval_score(y_true, median, q10, q90):
+    """Return per-forecast WIS for q10, median and q90 (lower is better).
+
+    Bracher et al. (2021), https://doi.org/10.1371/journal.pcbi.1008618.
+    With K=1, alpha=0.2, weights 0.5 and 0.1:
+    IS = (q90-q10) + 10*max(q10-y, 0) + 10*max(y-q90, 0)
+    WIS = (0.5*abs(y-median) + 0.1*IS) / 1.5.
+    Inputs must be finite, equally shaped and on the original rate scale.
+    Quantiles are checked without sorting or clipping them.
+    """
+    y, m, lower, upper = [np.asarray(x, dtype=np.float64) for x in
+                          (y_true, median, q10, q90)]
+    if not (y.shape == m.shape == lower.shape == upper.shape):
+        raise ValueError("WIS inputs must have the same shape")
+    if not all(np.isfinite(x).all() for x in (y, m, lower, upper)):
+        raise ValueError("WIS inputs must be finite")
+    if np.any(lower > m) or np.any(m > upper):
+        raise ValueError("Quantiles must satisfy q10 <= median <= q90")
+    # Alpha/2 weighting cancels the interval score's tail-penalty factor.
+    weighted_interval = (
+        0.1 * (upper - lower) + np.maximum(lower - y, 0) + np.maximum(y - upper, 0)
+    )
+    return (0.5 * np.abs(y - m) + weighted_interval) / 1.5
+
+
+def quantile_scores(frame):
+    """Return WIS values, or None for a file without quantile columns."""
+    if not {"q10", "q50", "q90"}.intersection(frame.columns):
+        return None
+    if not {"q10", "q90"}.issubset(frame.columns):
+        raise ValueError("Quantile forecasts require both q10 and q90")
+    median = "q50" if "q50" in frame.columns else "y_pred"
+    columns = ["y_true", median, "q10", "q90"]
+    values = [pd.to_numeric(frame[col], errors="raise").to_numpy() for col in columns]
+    return weighted_interval_score(*values)
 
 
 def load_predictions(path):
@@ -49,6 +90,10 @@ def load_predictions(path):
         raise ValueError(f"{path.name}: series does not match region and age_group")
     if frame.duplicated(KEY).any():
         raise ValueError(f"{path.name}: duplicate forecast rows")
+    try:
+        quantile_scores(frame)
+    except ValueError as exc:
+        raise ValueError(f"{path.name}: {exc}") from exc
     return frame
 
 
@@ -80,24 +125,38 @@ def summarize(predictions):
     Each forecast row has equal weight. Overall RMSE is the square root of
     the pooled mean squared error, rather than the mean of subgroup RMSEs.
     Values must already be inverse-transformed; no clipping or scaling is done.
+    When quantiles are available, WIS uses the same groups and equal row
+    weights. n_wis records the number scored; unavailable WIS stays blank.
     """
     if not predictions:
         raise ValueError("No prediction files supplied")
     check_comparable(predictions)
     frames = []
+    has_quantiles = False
     for model, frame in predictions.items():
         error = frame["y_pred"] - frame["y_true"]
-        frames.append(frame.assign(model=model, abs_error=error.abs(), squared_error=error**2))
+        wis = quantile_scores(frame)
+        has_quantiles = has_quantiles or wis is not None
+        frames.append(frame.assign(
+            model=model, abs_error=error.abs(), squared_error=error**2,
+            wis=np.nan if wis is None else wis,
+        ))
     scored = pd.concat(frames, ignore_index=True)
 
     def aggregate(columns):
-        table = scored.groupby(columns, sort=True).agg(
-            MAE=("abs_error", "mean"),
-            MSE=("squared_error", "mean"),
-            n_forecasts=("abs_error", "size"),
-        ).reset_index()
+        aggregations = {
+            "MAE": ("abs_error", "mean"),
+            "MSE": ("squared_error", "mean"),
+            "n_forecasts": ("abs_error", "size"),
+        }
+        if has_quantiles:
+            aggregations.update(WIS=("wis", "mean"), n_wis=("wis", "count"))
+        table = scored.groupby(columns, sort=True).agg(**aggregations).reset_index()
         table["RMSE"] = np.sqrt(table.pop("MSE"))
-        return table[columns + ["MAE", "RMSE", "n_forecasts"]]
+        metrics = ["MAE", "RMSE", "n_forecasts"]
+        if has_quantiles:
+            metrics += ["WIS", "n_wis"]
+        return table[columns + metrics]
 
     by_horizon = aggregate(["split", "model", "horizon"])
     overall = aggregate(["split", "model"]).assign(horizon="all")

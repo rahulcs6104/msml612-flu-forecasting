@@ -171,7 +171,7 @@ class EvaluationTests(unittest.TestCase):
         a = evaluate_files([self.write_csv()])
         b = evaluate_files([self.write_csv(self.frame.assign(q10=0, q90=20))])
         for name in a:
-            pd.testing.assert_frame_equal(a[name], b[name])
+            pd.testing.assert_frame_equal(a[name], b[name].drop(columns=["WIS", "n_wis"]))
 
     def test_rejects_empty_input_and_duplicate_model_names(self):
         with self.assertRaisesRegex(ValueError, "No prediction"):
