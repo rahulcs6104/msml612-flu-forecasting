@@ -8,6 +8,7 @@ import warnings
 
 import numpy as np
 import pandas as pd
+from statsmodels.tools.sm_exceptions import ConvergenceWarning
 from statsmodels.tsa.arima.model import ARIMA
 
 from src.data import ROOT, SPLITS, load_processed, split_series
@@ -23,6 +24,8 @@ EVAL_SPLITS = ["test", "covid"]
 PERIOD = 365.25 / 7
 N_HARMONICS = 3
 ARIMA_ORDERS = [(p, d, q) for p in (1, 2, 3) for d in (0, 1) for q in (0, 1)]
+# The default limit (50 iterations) left 18 of 55 chosen fits unconverged.
+MAXITER = 1000
 
 
 def origins_for(df, split):
@@ -89,41 +92,67 @@ def fourier_terms(n):
 
 
 def fit_arima(y_train, exog_train):
-    """Pick (p, d, q) by AIC on the training weeks."""
-    best = None
+    """Pick (p, d, q) by AIC on the training weeks.
+
+    Orders whose likelihood optimization does not converge are skipped, so the
+    chosen model is always a converged fit. Returns the best result and a list
+    of messages about skipped orders and other warnings.
+    """
+    best, notes = None, []
     for order in ARIMA_ORDERS:
         trend = "c" if order[1] == 0 else "n"
-        try:
-            res = ARIMA(y_train, exog=exog_train, order=order, trend=trend).fit()
-        except (ValueError, np.linalg.LinAlgError):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                res = ARIMA(y_train, exog=exog_train, order=order, trend=trend).fit(
+                    method_kwargs={"maxiter": MAXITER}
+                )
+            except (ValueError, np.linalg.LinAlgError) as e:
+                notes.append(f"{order} failed: {e}")
+                continue
+        if not res.mle_retvals["converged"]:
+            notes.append(f"{order} did not converge in {MAXITER} iterations, skipped")
             continue
+        for w in caught:
+            if not issubclass(w.category, ConvergenceWarning):
+                notes.append(f"{order} {w.category.__name__}: {str(w.message).splitlines()[0]}")
         if best is None or res.aic < best.aic:
             best = res
-    return best
+    if best is None:
+        raise RuntimeError("no ARIMA order converged")
+    return best, notes
 
 
 def arima(df):
     """ARIMA on log1p(rate) with Fourier seasonality, refiltered (not refit) at each origin."""
     train_end = df.index.get_loc(SPLITS["train"][1]) + 1
     exog = fourier_terms(len(df))
-    rows, orders = [], {}
+    rows, orders = [], []
 
     for i, s in enumerate(df.columns, 1):
         y = np.log1p(df[s].to_numpy())
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            res = fit_arima(y[:train_end], exog[:train_end])
-            full = res.apply(y, exog=exog)
-        orders[s] = res.model.order
+        res, notes = fit_arima(y[:train_end], exog[:train_end])
+        full = res.apply(y, exog=exog)
+        orders.append(
+            {
+                "series": s,
+                "order": res.model.order,
+                "aic": round(res.aic, 2),
+                "iterations": res.mle_retvals.get("iterations"),
+                "converged": res.mle_retvals["converged"],
+            }
+        )
 
         for split in EVAL_SPLITS:
             for t in origins_for(df, split):
                 fc = full.get_prediction(start=t + 1, end=t + H, dynamic=True)
                 preds = np.expm1(fc.predicted_mean)
                 rows += to_rows(df, split, t, s, np.clip(preds, 0, None))
-        print(f"  ARIMA {i}/{len(df.columns)} {s}: order {orders[s]}")
+        print(f"  ARIMA {i}/{len(df.columns)} {s}: order {res.model.order}")
+        for n in notes:
+            print(f"    {n}")
 
-    return pd.DataFrame(rows), orders
+    return pd.DataFrame(rows), pd.DataFrame(orders).set_index("series")
 
 
 def summarize(preds_by_model):
@@ -160,7 +189,7 @@ def main():
     for name, p in preds.items():
         p.to_csv(PRED_DIR / f"{name}.csv", index=False)
 
-    pd.Series(orders, name="order").to_csv(TABLE_DIR / "arima_orders.csv")
+    orders.to_csv(TABLE_DIR / "arima_orders.csv")
     table, by_age = summarize(preds)
     table.to_csv(TABLE_DIR / "baseline_metrics.csv")
     by_age.to_csv(TABLE_DIR / "baseline_metrics_by_age.csv")
