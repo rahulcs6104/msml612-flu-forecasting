@@ -40,6 +40,19 @@ SPLITS = {
 
 SERIES = [f"{r}_{a}" for r in REGIONS for a in AGE_GROUPS]
 
+# All-ages ILI per region, named "<region>_total". The model gives these the
+# extra "all ages" embedding because "total" is not one of the five age groups.
+TOTAL_SERIES = [f"{r}_total" for r in REGIONS]
+
+# Series sets for the question 2 and no-age experiments.
+YOUNG = ["age0_4", "age5_24"]
+VARIANTS = {
+    "all": SERIES,  # 55 series, the full model
+    "no_young": [s for s in SERIES if s.split("_", 1)[1] not in YOUNG],  # 33
+    "age65plus": [s for s in SERIES if s.endswith("_age65plus")],  # 11
+    "totals": TOTAL_SERIES,  # 11, no age groups
+}
+
 
 def download_raw(last_epiweek=202652):
     """Download ILINet rows for all regions and save the raw CSV."""
@@ -118,20 +131,62 @@ def load_processed():
     return pd.read_csv(PROCESSED_PATH, index_col="epiweek")
 
 
+def load_totals(df=None):
+    """Wide DataFrame of the 11 region all-ages ILI rates (%), columns "<region>_total".
+
+    The five age-group rates share the same denominator (all patient visits),
+    so they add up to the region's unweighted ILI % (matches Delphi's `ili`
+    field to rounding).
+    """
+    if df is None:
+        df = load_processed()
+    totals = {f"{r}_total": df[[f"{r}_{a}" for a in AGE_GROUPS]].sum(axis=1) for r in REGIONS}
+    return pd.DataFrame(totals, index=df.index)[TOTAL_SERIES]
+
+
+def select_series(df, variant):
+    """Columns for one experiment variant: all, no_young, age65plus or totals.
+
+    `df` is the 55-series table from `load_processed()`. For "totals" the
+    region totals are built from it.
+    """
+    if variant not in VARIANTS:
+        raise ValueError(f"unknown variant {variant!r}, pick one of {list(VARIANTS)}")
+    if variant == "totals":
+        return load_totals(df)
+    return df[VARIANTS[variant]]
+
+
 def split_series(name):
     """'hhs3_age65plus' -> ('hhs3', 'age65plus')."""
     region, age = name.split("_", 1)
     return region, age
 
 
-def make_windows(df, split, L=52, H=4):
+def make_windows(df, split, L=52, H=4, include_covid=False):
     """Build sliding windows whose target weeks all fall inside `split`.
 
     Returns X (n, L, S), Y (n, H, S) and origins (n,), where origins is the
     epiweek of the last input week. For val/test/covid the input weeks can
     reach back into earlier data, which is fine because it is already observed.
+    Training windows keep their input inside the training weeks too.
+
+    include_covid=True (only for split="train") adds windows from the COVID
+    seasons to training, for the COVID ablation. Their input weeks must also lie
+    inside the COVID period, so no validation-season data (2018-19) gets into
+    training. With L=52 that means the added targets start at 2020-40.
     """
-    start, end = SPLITS[split]
+    if include_covid and split != "train":
+        raise ValueError("include_covid only applies to the train split")
+
+    X, Y, origins = _windows(df, *SPLITS[split], L, H, inputs_inside=(split == "train"))
+    if include_covid:
+        Xc, Yc, oc = _windows(df, *SPLITS["covid"], L, H, inputs_inside=True)
+        X, Y, origins = np.concatenate([X, Xc]), np.concatenate([Y, Yc]), np.concatenate([origins, oc])
+    return X, Y, origins
+
+
+def _windows(df, start, end, L, H, inputs_inside):
     values = df.to_numpy(dtype=np.float32)
     weeks = df.index.to_numpy()
 
@@ -140,12 +195,15 @@ def make_windows(df, split, L=52, H=4):
         first_target, last_target = weeks[t + 1], weeks[t + H]
         if first_target < start or last_target > end:
             continue
-        if split == "train" and weeks[t - L + 1] < start:
+        if inputs_inside and weeks[t - L + 1] < start:
             continue
         X.append(values[t - L + 1 : t + 1])
         Y.append(values[t + 1 : t + H + 1])
         origins.append(weeks[t])
 
+    if not X:
+        S = df.shape[1]
+        return np.zeros((0, L, S), np.float32), np.zeros((0, H, S), np.float32), np.zeros(0, int)
     return np.stack(X), np.stack(Y), np.array(origins)
 
 

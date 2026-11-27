@@ -3,7 +3,13 @@
 Run `python -m src.baselines` from the repo root. Writes one predictions file
 per model to results/predictions/ (shared format, see plan) and a metric
 table to results/tables/baseline_metrics.csv.
+
+`python -m src.baselines --series totals` runs the same baselines on the 11
+region all-ages totals instead (files end in `_totals` and go to
+results/predictions/experiments/). These are what the no-age transformer is
+compared against.
 """
+import argparse
 import warnings
 
 import numpy as np
@@ -11,7 +17,7 @@ import pandas as pd
 from statsmodels.tools.sm_exceptions import ConvergenceWarning
 from statsmodels.tsa.arima.model import ARIMA
 
-from src.data import ROOT, SPLITS, load_processed, split_series
+from src.data import ROOT, SPLITS, load_processed, load_totals, split_series
 
 PRED_DIR = ROOT / "results" / "predictions"
 TABLE_DIR = ROOT / "results" / "tables"
@@ -178,24 +184,34 @@ def summarize(preds_by_model):
 
 
 def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--series", choices=["ages", "totals"], default="ages",
+                   help="the 55 age-group series (default) or the 11 region totals")
+    args = p.parse_args()
+
     df = load_processed()
-    PRED_DIR.mkdir(parents=True, exist_ok=True)
+    suffix, pred_dir = "", PRED_DIR
+    if args.series == "totals":
+        # Kept out of the main folder so evaluate.py's combined table only has
+        # models of the 55 age-group series.
+        df, suffix, pred_dir = load_totals(df), "_totals", PRED_DIR / "experiments"
+    pred_dir.mkdir(parents=True, exist_ok=True)
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
 
-    preds = {"naive": naive(df), "seasonal_naive": seasonal_naive(df)}
-    print("Fitting ARIMA for 55 series...")
-    preds["arima"], orders = arima(df)
+    preds = {f"naive{suffix}": naive(df), f"seasonal_naive{suffix}": seasonal_naive(df)}
+    print(f"Fitting ARIMA for {df.shape[1]} series...")
+    preds[f"arima{suffix}"], orders = arima(df)
 
-    for name, p in preds.items():
-        p.to_csv(PRED_DIR / f"{name}.csv", index=False)
+    for name, pr in preds.items():
+        pr.to_csv(pred_dir / f"{name}.csv", index=False)
 
-    orders.to_csv(TABLE_DIR / "arima_orders.csv")
+    orders.to_csv(TABLE_DIR / f"arima_orders{suffix}.csv")
     table, by_age = summarize(preds)
-    table.to_csv(TABLE_DIR / "baseline_metrics.csv")
-    by_age.to_csv(TABLE_DIR / "baseline_metrics_by_age.csv")
-
+    table.to_csv(TABLE_DIR / f"baseline_metrics{suffix}.csv")
     print(table.xs("all", level="horizon"))
-    print(by_age.xs("test", level="split"))
+    if args.series == "ages":
+        by_age.to_csv(TABLE_DIR / "baseline_metrics_by_age.csv")
+        print(by_age.xs("test", level="split"))
 
 
 if __name__ == "__main__":

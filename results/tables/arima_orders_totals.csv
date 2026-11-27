@@ -1,0 +1,12 @@
+series,order,aic,iterations,converged
+nat_total,"(3, 0, 1)",-1293.53,124,True
+hhs1_total,"(3, 0, 0)",-1009.21,34,True
+hhs2_total,"(3, 0, 1)",-1175.87,91,True
+hhs3_total,"(2, 0, 1)",-1039.54,36,True
+hhs4_total,"(3, 0, 1)",-949.94,101,True
+hhs5_total,"(2, 0, 1)",-1002.84,51,True
+hhs6_total,"(2, 0, 1)",-1030.61,85,True
+hhs7_total,"(3, 0, 0)",-649.77,43,True
+hhs8_total,"(3, 0, 1)",-842.94,79,True
+hhs9_total,"(1, 0, 0)",-1061.43,36,True
+hhs10_total,"(3, 0, 1)",-596.2,77,True
