@@ -71,8 +71,8 @@ class FluTransformer(nn.Module):
     """Forecast the next H weeks of all series from the last L weeks.
 
     Input x is (B, L, S) on the scaled (log1p + z-score) axis, plus the week of
-    year of every input week (B, L). Output is (B, H, S) on the same axis. The
-    model predicts the change from the last observed week, so an untrained model
+    year of every input week (B, L). Output is (B, H, S) on the same axis, or
+    (B, H, S, Q) for a quantile model. The model predicts the change from the last observed week, so an untrained model
     starts out close to the naive forecast.
     """
 
@@ -88,11 +88,21 @@ class FluTransformer(nn.Module):
         d_ff=256,
         dropout=0.1,
         cross_series=True,
+        shared_head=False,
+        quantiles=None,
     ):
         super().__init__()
         if L % patch_len:
             raise ValueError("L must be a multiple of patch_len")
         self.L, self.H, self.patch_len = L, H, patch_len
+        # Quantile forecasts: a sorted list that contains 0.5, e.g. [0.1, 0.5, 0.9].
+        # None means a single point forecast.
+        if quantiles is not None:
+            quantiles = sorted(quantiles)
+            if 0.5 not in quantiles:
+                raise ValueError("quantiles must include 0.5")
+        self.quantiles = quantiles
+        self.Q = 1 if quantiles is None else len(quantiles)
         self.n_patches = L // patch_len
         S = len(series)
 
@@ -116,10 +126,14 @@ class FluTransformer(nn.Module):
         )
         self.norm = nn.LayerNorm(d_model)
 
-        # One linear head per series: flattened patch tokens -> H weeks.
+        # Linear head: flattened patch tokens -> H weeks. Either one head per
+        # series, or one head shared by all series (far fewer parameters; the
+        # region and age embeddings still tell the series apart).
         fan_in = self.n_patches * d_model
-        self.head_w = nn.Parameter(torch.zeros(S, fan_in, H))
-        self.head_b = nn.Parameter(torch.zeros(S, H))
+        self.shared_head = shared_head
+        n_heads_out = 1 if shared_head else S
+        self.head_w = nn.Parameter(torch.zeros(n_heads_out, fan_in, H * self.Q))
+        self.head_b = nn.Parameter(torch.zeros(n_heads_out, H * self.Q))
         nn.init.normal_(self.pos_emb, std=0.02)
         nn.init.normal_(self.head_w, std=0.02 / math.sqrt(fan_in))
 
@@ -150,12 +164,34 @@ class FluTransformer(nn.Module):
             attention.append(weights)
         h = self.norm(h).flatten(2)  # (B, S, N*D)
 
-        delta = torch.einsum("bsf,sfh->bsh", h, self.head_w) + self.head_b
-        out = x[:, -1, :, None] + delta  # (B, S, H)
-        out = out.permute(0, 2, 1)
+        if self.shared_head:
+            delta = h @ self.head_w[0] + self.head_b[0]
+        else:
+            delta = torch.einsum("bsf,sfh->bsh", h, self.head_w) + self.head_b
+        if self.quantiles is None:
+            out = x[:, -1, :, None] + delta  # (B, S, H)
+            out = out.permute(0, 2, 1)  # (B, H, S)
+        else:
+            out = x[:, -1, :, None, None] + self.ordered_quantiles(delta)  # (B, S, H, Q)
+            out = out.permute(0, 2, 1, 3)  # (B, H, S, Q)
         if return_attention:
             return out, attention
         return out
+
+    def ordered_quantiles(self, delta):
+        """(B, S, H*Q) head output -> (B, S, H, Q) changes that never cross.
+
+        The median is predicted directly; the other quantiles are the median
+        plus or minus a sum of positive (softplus) gaps, so q10 <= q50 <= q90.
+        """
+        B, S, _ = delta.shape
+        raw = delta.reshape(B, S, self.H, self.Q)
+        m = self.quantiles.index(0.5)
+        median = raw[..., m : m + 1]
+        gaps = nn.functional.softplus(raw)
+        upper = median + torch.cumsum(gaps[..., m + 1 :], dim=-1)
+        lower = median - torch.cumsum(gaps[..., :m].flip(-1), dim=-1).flip(-1)
+        return torch.cat([lower, median, upper], dim=-1)
 
 
 def count_parameters(model):
