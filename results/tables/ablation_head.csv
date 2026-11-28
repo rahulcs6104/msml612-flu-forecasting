@@ -1,0 +1,3 @@
+head,params,val_mae_mean,val_mae_std,best_epoch_min,best_epoch_max,final
+shared,806660,0.07622,0.00265,20,34,True
+series,1166300,0.08342,0.00148,10,25,False

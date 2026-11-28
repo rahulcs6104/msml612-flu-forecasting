@@ -1,0 +1,4 @@
+L,train_windows,params,val_mae_mean,val_mae_std,best_epoch_min,best_epoch_max,final
+28,438,802820,0.07580,0.00290,24,35,False
+52,414,806660,0.07622,0.00265,20,34,True
+104,362,814980,0.08595,0.00099,3,22,False
