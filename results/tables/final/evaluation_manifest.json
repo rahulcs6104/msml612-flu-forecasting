@@ -1,0 +1,158 @@
+{
+  "local_head": "4aa67df0a4ca44209ac6169428bf2ad21ed64fc2",
+  "references": {
+    "51b493b2168073493c0c294b4578f112993e7fea": "51b493b2168073493c0c294b4578f112993e7fea"
+  },
+  "inputs": [
+    {
+      "model": "arima",
+      "sha256": "4d225f3692baf08edba1e3211f4ce474a059510cf1f95426a4577763d375594a",
+      "sources": [
+        {
+          "path": "results/predictions/arima.csv",
+          "commit": null
+        },
+        {
+          "path": "results/predictions/arima.csv",
+          "commit": "51b493b2168073493c0c294b4578f112993e7fea"
+        }
+      ]
+    },
+    {
+      "model": "naive",
+      "sha256": "f309473be9110583d3513787b4a2971c35bfa35c9eff129633e6108e8377d2a5",
+      "sources": [
+        {
+          "path": "results/predictions/naive.csv",
+          "commit": null
+        },
+        {
+          "path": "results/predictions/naive.csv",
+          "commit": "51b493b2168073493c0c294b4578f112993e7fea"
+        }
+      ]
+    },
+    {
+      "model": "patchtst_s0",
+      "sha256": "55a26d99edc9cc72fd2df9d2fadfa79a2ff76211e5a9779d500b31a1e7d4f1f5",
+      "sources": [
+        {
+          "path": "results/predictions/patchtst_s0.csv",
+          "commit": null
+        }
+      ]
+    },
+    {
+      "model": "patchtst_s1",
+      "sha256": "70c61a33713b9765326286f32a33f3ad68656e60b1e2430d615a9b41493d1704",
+      "sources": [
+        {
+          "path": "results/predictions/patchtst_s1.csv",
+          "commit": null
+        }
+      ]
+    },
+    {
+      "model": "patchtst_s2",
+      "sha256": "a81d956b5fe2001cb02796c62edfe3c042c0588748f261e7c5dc9cdb5b75df25",
+      "sources": [
+        {
+          "path": "results/predictions/patchtst_s2.csv",
+          "commit": null
+        }
+      ]
+    },
+    {
+      "model": "seasonal_naive",
+      "sha256": "8382974412737995fd228af2e14dcac52510ad7f4613b7ea43932192bc643dd5",
+      "sources": [
+        {
+          "path": "results/predictions/seasonal_naive.csv",
+          "commit": null
+        },
+        {
+          "path": "results/predictions/seasonal_naive.csv",
+          "commit": "51b493b2168073493c0c294b4578f112993e7fea"
+        }
+      ]
+    },
+    {
+      "model": "transformer_v1",
+      "sha256": "d48b9f2ad9adaa3e1f0d894b290d1e97fe3703559a772888c727859663aa1a84",
+      "sources": [
+        {
+          "path": "results/predictions/transformer_v1.csv",
+          "commit": null
+        },
+        {
+          "path": "results/predictions/transformer_v1.csv",
+          "commit": "51b493b2168073493c0c294b4578f112993e7fea"
+        }
+      ]
+    },
+    {
+      "model": "transformer_quantile_s0",
+      "sha256": "8376759d16bc3dcc1e1051d998b79e4e32b1d12e6d1b33bd28d4675b27cb325e",
+      "sources": [
+        {
+          "path": "results/predictions/transformer_quantile_s0.csv",
+          "commit": "51b493b2168073493c0c294b4578f112993e7fea"
+        }
+      ]
+    },
+    {
+      "model": "transformer_quantile_s1",
+      "sha256": "5312ad427ee2b7986c2cf3b3d5c778a6ce300b5971a57b0e8bb41bdee70b686a",
+      "sources": [
+        {
+          "path": "results/predictions/transformer_quantile_s1.csv",
+          "commit": "51b493b2168073493c0c294b4578f112993e7fea"
+        }
+      ]
+    },
+    {
+      "model": "transformer_quantile_s2",
+      "sha256": "50cc74c5880a2dc336dd3116aca8977942ccaa5f1f2098d3ef8542223194e500",
+      "sources": [
+        {
+          "path": "results/predictions/transformer_quantile_s2.csv",
+          "commit": "51b493b2168073493c0c294b4578f112993e7fea"
+        }
+      ]
+    },
+    {
+      "model": "transformer_s0",
+      "sha256": "4fa066367a867dff36a2b3e0bb278c4be62c0a76d5f448e719da7f2ab5f23bf4",
+      "sources": [
+        {
+          "path": "results/predictions/transformer_s0.csv",
+          "commit": "51b493b2168073493c0c294b4578f112993e7fea"
+        }
+      ]
+    },
+    {
+      "model": "transformer_s1",
+      "sha256": "cbbf6c154272f2ab9febe78078e771bd143d56940bde2d6a23682646b06bb271",
+      "sources": [
+        {
+          "path": "results/predictions/transformer_s1.csv",
+          "commit": "51b493b2168073493c0c294b4578f112993e7fea"
+        }
+      ]
+    },
+    {
+      "model": "transformer_s2",
+      "sha256": "b119b0b7192d0fde305e06a6edc2c8e479430f38d9e3336265b540e312a6da69",
+      "sources": [
+        {
+          "path": "results/predictions/transformer_s2.csv",
+          "commit": "51b493b2168073493c0c294b4578f112993e7fea"
+        }
+      ]
+    }
+  ],
+  "evaluator_sha256": "7c4323c8c4b42e5c73b62ad7fd9bf051f46d3de2cf08e5fb1d3d5947c14086bb",
+  "season_assignment": "target_epiweek; week 40 starts a season",
+  "aggregation": "equal-weight run metrics; sample standard deviation (ddof=1)",
+  "wis": "q10/q90 central 80% interval; q50 or y_pred median; no WIS for point-only runs"
+}

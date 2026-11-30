@@ -7,9 +7,22 @@ Optional q10/q90 columns enable WIS for the central 80% interval. With these
 columns, y_pred must be the median unless a separate q50 column is supplied.
 Point-only files keep the original output schema. Mixed comparisons report
 blank WIS and n_wis=0 for models without quantiles.
+
+For final comparisons, add --comparison. Runs named <model>_s<seed>.csv are
+summarized as mean and sample standard deviation across seeds. Single-run
+baselines retain their score with blank standard deviations. --prediction-ref
+reads top-level prediction CSVs from a fetched Git branch or commit without
+checking it out. Example:
+python -m src.evaluate --comparison --prediction-ref origin/ashwath/training-fix
+Use a separate --output-dir to preserve earlier metric tables.
 """
 import argparse
-from pathlib import Path
+import hashlib
+from io import BytesIO
+import json
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
 
 import numpy as np
 import pandas as pd
@@ -61,39 +74,43 @@ def quantile_scores(frame):
 def load_predictions(path):
     """Read the shared prediction format and reject invalid or repeated rows."""
     path = Path(path)
-    frame = pd.read_csv(path)
+    return validate_predictions(pd.read_csv(path), path.name)
+
+
+def validate_predictions(frame, source):
+    """Validate predictions from either a local CSV or a Git blob."""
     missing = sorted(set(REQUIRED) - set(frame.columns))
     if missing:
-        raise ValueError(f"{path.name}: missing columns: {', '.join(missing)}")
+        raise ValueError(f"{source}: missing columns: {', '.join(missing)}")
     if frame.empty:
-        raise ValueError(f"{path.name}: no prediction rows")
+        raise ValueError(f"{source}: no prediction rows")
     if frame[REQUIRED].isna().any().any():
-        raise ValueError(f"{path.name}: missing values in required columns")
+        raise ValueError(f"{source}: missing values in required columns")
 
     for col in ["split", "series", "region", "age_group"]:
         frame[col] = frame[col].astype(str).str.strip()
         if frame[col].eq("").any():
-            raise ValueError(f"{path.name}: empty {col} values")
+            raise ValueError(f"{source}: empty {col} values")
     for col in ["origin_epiweek", "target_epiweek", "horizon", "y_true", "y_pred"]:
         frame[col] = pd.to_numeric(frame[col], errors="raise")
         if not np.isfinite(frame[col].to_numpy()).all():
-            raise ValueError(f"{path.name}: non-finite {col} values")
+            raise ValueError(f"{source}: non-finite {col} values")
     for col in ["origin_epiweek", "target_epiweek", "horizon"]:
         if frame[col].mod(1).ne(0).any():
-            raise ValueError(f"{path.name}: {col} must contain integers")
+            raise ValueError(f"{source}: {col} must contain integers")
         frame[col] = frame[col].astype("int64")
     if not frame["horizon"].isin([1, 2, 3, 4]).all():
-        raise ValueError(f"{path.name}: horizon must be between 1 and 4")
+        raise ValueError(f"{source}: horizon must be between 1 and 4")
     if frame["target_epiweek"].le(frame["origin_epiweek"]).any():
-        raise ValueError(f"{path.name}: targets must follow their forecast origin")
+        raise ValueError(f"{source}: targets must follow their forecast origin")
     if frame["series"].ne(frame["region"] + "_" + frame["age_group"]).any():
-        raise ValueError(f"{path.name}: series does not match region and age_group")
+        raise ValueError(f"{source}: series does not match region and age_group")
     if frame.duplicated(KEY).any():
-        raise ValueError(f"{path.name}: duplicate forecast rows")
+        raise ValueError(f"{source}: duplicate forecast rows")
     try:
         quantile_scores(frame)
     except ValueError as exc:
-        raise ValueError(f"{path.name}: {exc}") from exc
+        raise ValueError(f"{source}: {exc}") from exc
     return frame
 
 
@@ -119,7 +136,7 @@ def check_comparable(predictions):
                 )
 
 
-def summarize(predictions):
+def summarize(predictions, include_seasons=False):
     """Return horizon, age and age-by-horizon MAE/RMSE tables per split/model.
 
     Each forecast row has equal weight. Overall RMSE is the square root of
@@ -142,6 +159,8 @@ def summarize(predictions):
             wis=np.nan if wis is None else wis,
         ))
     scored = pd.concat(frames, ignore_index=True)
+    if include_seasons:
+        scored["season"] = forecast_seasons(scored["target_epiweek"])
 
     def aggregate(columns):
         aggregations = {
@@ -164,11 +183,115 @@ def summarize(predictions):
     by_horizon = by_horizon.sort_values(["split", "model"], kind="stable")
     by_age = aggregate(["split", "model", "age_group"])
     by_age_horizon = aggregate(["split", "model", "age_group", "horizon"])
-    return {
+    tables = {
         "metrics": by_horizon.reset_index(drop=True),
         "metrics_by_age": by_age,
         "metrics_by_age_horizon": by_age_horizon,
     }
+    if include_seasons:
+        tables["metrics_by_season"] = aggregate(["split", "model", "season"])
+        tables["metrics_by_season_horizon"] = aggregate(["split", "model", "season", "horizon"])
+    return tables
+
+
+def forecast_seasons(epiweeks):
+    """Label target weeks by flu season (week 40 through the next week 39)."""
+    year = epiweeks // 100 - (epiweeks % 100 < 40).astype(int)
+    return year.astype(str) + "-" + ((year + 1) % 100).astype(str).str.zfill(2)
+
+
+def summarize_seeds(table):
+    """Average run-level scores; spread is sample SD, never pooled RMSE.
+
+    Deterministic baselines have n_runs=1, no seed_ids and undefined SD.
+    Reject missing runs within any group and inconsistent forecast counts.
+    """
+    frame = table.copy()
+    names = frame["model"].drop_duplicates()
+    families, seeds = {}, {}
+    for name in names:
+        match = re.fullmatch(r"(.+)_s(\d+)", name)
+        families[name] = match.group(1) if match else name
+        seeds[name] = int(match.group(2)) if match else None
+    for family in set(families.values()):
+        runs = [name for name in names if families[name] == family]
+        ids = [seeds[name] for name in runs]
+        if len(ids) > 1 and (None in ids or len(set(ids)) != len(ids)):
+            raise ValueError(f"Ambiguous or repeated seeds for {family}")
+    frame["run"] = frame["model"]
+    frame["model"] = frame["run"].map(families)
+    expected = frame.groupby("model")["run"].nunique()
+    metrics = [name for name in ["MAE", "RMSE", "WIS"] if name in frame]
+    keys = [col for col in table if col not in metrics + ["n_forecasts", "n_wis"]]
+    grouped = frame.groupby(keys, sort=False, dropna=False)
+    counts = grouped["run"].nunique()
+    if not counts.eq(counts.index.get_level_values("model").map(expected)).all():
+        raise ValueError("Some comparison groups are missing a model run/seed")
+    if grouped["n_forecasts"].nunique().gt(1).any():
+        raise ValueError("Forecast counts differ across seeds")
+    if "n_wis" in frame and grouped["n_wis"].nunique().gt(1).any():
+        raise ValueError("Quantile availability differs across seeds")
+    aggregations = {
+        f"{metric}_{stat}": (metric, stat)
+        for metric in metrics for stat in ["mean", "std"]
+    }
+    aggregations.update(n_runs=("run", "nunique"), n_forecasts_per_run=("n_forecasts", "first"))
+    if "n_wis" in frame:
+        aggregations["n_wis_per_run"] = ("n_wis", "first")
+    result = grouped.agg(**aggregations).reset_index()
+    ids_by_family = {
+        family: ",".join(str(i) for i in sorted({seeds[name] for name in names
+                                               if families[name] == family and seeds[name] is not None}))
+        for family in set(families.values())
+    }
+    result["seed_ids"] = result["model"].map(ids_by_family)
+    return result
+
+
+def comparison_inputs(paths, refs=()):
+    """Read local/fetched predictions with byte hashes and source commits.
+
+    Identical local/Git copies of the same run are deduplicated; conflicting
+    copies are rejected. Nested experiment folders have different targets and
+    are deliberately not included in the 55-series comparison.
+    """
+    predictions, manifest, commits = {}, {}, {}
+
+    def add(name, payload, source, commit):
+        digest = hashlib.sha256(payload).hexdigest()
+        if name in predictions:
+            if digest != manifest[name]["sha256"]:
+                raise ValueError(f"Conflicting prediction copies for {name}")
+            manifest[name]["sources"].append({"path": source, "commit": commit})
+            return
+        predictions[name] = validate_predictions(pd.read_csv(BytesIO(payload)), source)
+        manifest[name] = {"model": name, "sha256": digest,
+                          "sources": [{"path": source, "commit": commit}]}
+
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    for path in paths:
+        path = Path(path)
+        try:
+            source = str(path.resolve().relative_to(ROOT))
+        except ValueError:
+            source = str(path)
+        add(path.stem, path.read_bytes(), source, None)
+    for ref in refs:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=ROOT, text=True
+        ).strip()
+        commits[ref] = commit
+        files = subprocess.check_output(
+            ["git", "ls-tree", "-r", "--name-only", commit, "--", "results/predictions"],
+            cwd=ROOT, text=True,
+        ).splitlines()
+        for filename in files:
+            path = PurePosixPath(filename)
+            if path.parent != PurePosixPath("results/predictions") or path.suffix != ".csv":
+                continue
+            payload = subprocess.check_output(["git", "show", f"{commit}:{filename}"], cwd=ROOT)
+            add(path.stem, payload, filename, commit)
+    return predictions, {"local_head": head, "references": commits, "inputs": list(manifest.values())}
 
 
 def evaluate_files(paths):
@@ -186,11 +309,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*", type=Path, help="Prediction CSVs (default: all models)")
     parser.add_argument("--output-dir", type=Path, default=TABLE_DIR)
+    parser.add_argument("--comparison", action="store_true", help="Include seasons and mean/SD across seeds")
+    parser.add_argument("--prediction-ref", action="append", default=[],
+                        help="Also read predictions from a fetched Git branch/commit (repeatable)")
     args = parser.parse_args()
     paths = args.files or sorted(PRED_DIR.glob("*.csv"))
     try:
-        tables = evaluate_files(paths)
-    except (ValueError, OSError) as exc:
+        if args.comparison:
+            predictions, manifest = comparison_inputs(paths, args.prediction_ref)
+            tables = summarize(predictions, include_seasons=True)
+            summaries = {name.replace("metrics", "summary", 1): summarize_seeds(table)
+                         for name, table in tables.items()}
+            tables.update(summaries)
+            tables["overall"] = tables["summary"].query("horizon == 'all'").drop(columns="horizon")
+        else:
+            if args.prediction_ref:
+                parser.error("--prediction-ref requires --comparison")
+            tables = evaluate_files(paths)
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -198,7 +334,16 @@ def main():
         path = args.output_dir / f"evaluation_{name}.csv"
         table.to_csv(path, index=False, float_format="%.8f")
         print(f"Saved {path}")
-    overall = tables["metrics"].query("horizon == 'all'").drop(columns="horizon")
+    if args.comparison:
+        manifest.update(
+            evaluator_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            season_assignment="target_epiweek; week 40 starts a season",
+            aggregation="equal-weight run metrics; sample standard deviation (ddof=1)",
+            wis="q10/q90 central 80% interval; q50 or y_pred median; no WIS for point-only runs",
+        )
+        (args.output_dir / "evaluation_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    overall = (tables["overall"] if args.comparison else
+               tables["metrics"].query("horizon == 'all'").drop(columns="horizon"))
     print("\nOverall errors (ILI rate percentage points):")
     print(overall.to_string(index=False, float_format=lambda value: f"{value:.4f}"))
 
