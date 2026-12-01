@@ -1,0 +1,154 @@
+{
+  "source_commit": "e1d3828b4823e7ff3a8e5e2cc538ab6fd5de2341",
+  "checkpoint_kind": "locally_reproduced",
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "configuration": {
+    "L": 52,
+    "H": 4,
+    "patch_len": 4,
+    "d_model": 128,
+    "n_heads": 4,
+    "n_blocks": 3,
+    "d_ff": 256,
+    "dropout": 0.2,
+    "lr": 0.0002,
+    "weight_decay": 0.05,
+    "batch_size": 32,
+    "epochs": 60,
+    "warmup": 5,
+    "patience": 20,
+    "series": "all",
+    "head": "shared",
+    "include_covid": false,
+    "no_cross": false,
+    "quantiles": false
+  },
+  "checkpoint_hashes": [
+    {
+      "seed": 0,
+      "checkpoint_sha256": "337782dc29e62e7a860b4304bc7f57a2eef257b1a0c4f184c8fccf664fa06aae"
+    },
+    {
+      "seed": 1,
+      "checkpoint_sha256": "1e263ba79dfabb9a093308b2c63701da417549c29006c9cbc613c0f55482e2d5"
+    },
+    {
+      "seed": 2,
+      "checkpoint_sha256": "9be0917cbd7f02ccb7b704e1137bd3ff9c0a86aa8e50ff95858bec3d632006bf"
+    }
+  ],
+  "reproduction_histories": [
+    {
+      "seed": 0,
+      "file": "reproduction_history_s0.csv",
+      "epochs_run": 60,
+      "best_epoch": 40,
+      "best_validation_MAE": 0.0742212442146264,
+      "sha256": "30ac8b8c7eb229dca9daa585f2e5ebcbed358d75fc0559c093147118510f0e04"
+    },
+    {
+      "seed": 1,
+      "file": "reproduction_history_s1.csv",
+      "epochs_run": 34,
+      "best_epoch": 14,
+      "best_validation_MAE": 0.0785704153830643,
+      "sha256": "e2efa41233ed340222a5bb1c5fdc65cb67dea4a335081383e6f08c5feb57a12b"
+    },
+    {
+      "seed": 2,
+      "file": "reproduction_history_s2.csv",
+      "epochs_run": 56,
+      "best_epoch": 36,
+      "best_validation_MAE": 0.0745703751748994,
+      "sha256": "4cc0bf19f66ae9bc0816791198755eea88280206be4387c51bb745ec5dceee3c"
+    }
+  ],
+  "python": "3.12.16",
+  "torch": "2.9.1",
+  "device": "cpu",
+  "threads": 3,
+  "source_hashes": {
+    "src/model.py": "63faf792562aadcbefa02b5c327e8aa9354bd2bbd743d4299fe60bbb88242e96",
+    "src/train.py": "20feffc43e629694d7870d329fae6f5bb98589f5e24a37b8eac19f80485572a6",
+    "src/data.py": "db8d416bd4e697a9f3fccda6453755e90006f7173205126c012936180cc8513d",
+    "data/processed/ili_age_region.csv": "f50d7ece2ede43e67d9d7bc4294a2300192e995ee04d21e284a0e60335b17f41"
+  },
+  "analysis_sha256": "d737ede2adf607084fe23c6b45f3e657523bcda0159d4c8bf541ab762cd394ba",
+  "attention_axes": "layer, window, patch, query series, key series; heads averaged by the model",
+  "averaging": "Equal windows and patches, then equal layers; mean and sample SD across seeds",
+  "period_assignment": "Season of first target week; each forecast window counted once",
+  "window_counts": {
+    "all": 206,
+    "2022-23": 52,
+    "2023-24": 52,
+    "2024-25": 52,
+    "2025-26": 50
+  },
+  "series": [
+    "nat_age0_4",
+    "nat_age5_24",
+    "nat_age25_49",
+    "nat_age50_64",
+    "nat_age65plus",
+    "hhs1_age0_4",
+    "hhs1_age5_24",
+    "hhs1_age25_49",
+    "hhs1_age50_64",
+    "hhs1_age65plus",
+    "hhs2_age0_4",
+    "hhs2_age5_24",
+    "hhs2_age25_49",
+    "hhs2_age50_64",
+    "hhs2_age65plus",
+    "hhs3_age0_4",
+    "hhs3_age5_24",
+    "hhs3_age25_49",
+    "hhs3_age50_64",
+    "hhs3_age65plus",
+    "hhs4_age0_4",
+    "hhs4_age5_24",
+    "hhs4_age25_49",
+    "hhs4_age50_64",
+    "hhs4_age65plus",
+    "hhs5_age0_4",
+    "hhs5_age5_24",
+    "hhs5_age25_49",
+    "hhs5_age50_64",
+    "hhs5_age65plus",
+    "hhs6_age0_4",
+    "hhs6_age5_24",
+    "hhs6_age25_49",
+    "hhs6_age50_64",
+    "hhs6_age65plus",
+    "hhs7_age0_4",
+    "hhs7_age5_24",
+    "hhs7_age25_49",
+    "hhs7_age50_64",
+    "hhs7_age65plus",
+    "hhs8_age0_4",
+    "hhs8_age5_24",
+    "hhs8_age25_49",
+    "hhs8_age50_64",
+    "hhs8_age65plus",
+    "hhs9_age0_4",
+    "hhs9_age5_24",
+    "hhs9_age25_49",
+    "hhs9_age50_64",
+    "hhs9_age65plus",
+    "hhs10_age0_4",
+    "hhs10_age5_24",
+    "hhs10_age25_49",
+    "hhs10_age50_64",
+    "hhs10_age65plus"
+  ],
+  "limitations": [
+    "Attention is not causal transmission or a direct estimate of temporal lead.",
+    "Heads are averaged; averaged layer associations need not equal forecast feature importance.",
+    "Overlapping windows and the national/HHS series are not independent observations.",
+    "Locally reproduced checkpoints can differ from published weights; see checkpoint_validation.csv."
+  ]
+}

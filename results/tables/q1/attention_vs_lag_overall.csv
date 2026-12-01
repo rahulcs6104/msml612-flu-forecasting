@@ -1,0 +1,3 @@
+period,layer,scope,region,young_age,older_attends_younger_mean,older_attends_younger_std,younger_attends_older_mean,younger_attends_older_std,asymmetry_mean,asymmetry_std,positive_seeds,n_seeds,n_region_seasons,median_lag,share_leads,pooled_lag
+all,all,within_region,all,age0_4,0.012726600312329249,0.0008717481574122348,0.01847011281661608,0.0026139350484664843,-0.005743512504286833,0.0031418206203866783,0,3,44.0,1.0,0.75,1.0
+all,all,within_region,all,age5_24,0.01597761545143397,0.002814198606472561,0.013142414503688096,0.0015271325825564532,0.002835200947745871,0.004082727250842174,2,3,44.0,1.0,0.95,1.0
