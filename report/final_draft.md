@@ -124,7 +124,7 @@ The same naive, seasonal naive and ARIMA baselines are also run on the 11 region
 
 ### 4.2 Transformer model
 
-<!-- Owner: Ashwath. The text below is from the interim report; update it for the final model (overfitting fix, final settings, quantile head). -->
+<!-- Owner: Ashwath -->
 
 We wrote the model in plain PyTorch (Paszke et al., 2019; `src/model.py`) and train it from random initialisation. One model forecasts all 55 series at once.
 
@@ -137,11 +137,15 @@ We wrote the model in plain PyTorch (Paszke et al., 2019; `src/model.py`) and tr
 
 Both use standard multi-head self-attention (Vaswani et al., 2017) followed by a feed-forward layer with GELU, with pre-layer normalisation and residual connections. The cross-series layer is the main difference from PatchTST, which treats every series independently, and its attention weights are what we analyse for Q1.
 
-**Output.** After the last block, the tokens of each series are flattened and a separate linear head for each series maps them to the next 4 weeks. The head predicts the change from the last observed week rather than the level itself, so an untrained model starts out close to the naive forecast. TBD: quantile head (0.1, 0.5, 0.9) with pinball loss.
+**Output.** After the last block, the tokens of each series are flattened and one linear head, shared by all series, maps them to the next 4 weeks. The region and age-group embeddings are already part of every token, so the shared head still knows which series it is forecasting. The interim model used a separate head for each series instead; section 6.2 shows why we changed this. The head predicts the change from the last observed week rather than the level itself, so an untrained model starts out close to the naive forecast.
 
-**Training.** TBD: final loss, optimiser, schedule, regularisation and early stopping, and how the overfitting seen in the interim (best validation epoch 3) was fixed.
+**Quantile forecasts.** A second version of the model predicts the 0.1, 0.5 and 0.9 quantiles of each future week instead of a single value, trained with the pinball (quantile) loss (Koenker and Bassett, 1978) averaged over the three quantiles. The head predicts the median directly, and the 0.1 and 0.9 quantiles as the median minus and plus a gap that is passed through a softplus, so the gaps are always positive and the quantiles can never cross. The scaling is monotone, so quantiles on the scaled axis convert directly to quantiles of the rate. The median is used as the point forecast, and early stopping uses its validation MAE, as for the point model. This version gives the 80% intervals we score with WIS.
 
-**Tuning.** TBD: what was searched (learning rate, dropout, weight decay, model size, input length), on the validation season only, and the chosen configuration with its parameter count and run time.
+**Training.** We minimise mean squared error on the scaled axis (pinball loss for the quantile model) with AdamW (Loshchilov and Hutter, 2019; learning rate 2 × 10⁻⁴, weight decay 0.05), batch size 32, dropout 0.2 and gradient clipping at 1.0. The learning rate rises linearly over the first 5 epochs and then follows a cosine decay over the remaining 55, so training runs for at most 60 epochs. After each epoch we compute MAE on the validation season (2018-19) on the original rate scale, keep the weights with the lowest validation MAE, and stop after 20 epochs without improvement. There are 414 training windows and 49 validation windows. Seeds are fixed; re-running seed 0 from scratch gave identical predictions. Every final result is the mean over seeds 0, 1 and 2. One run takes 39 to 71 seconds on a laptop GPU (NVIDIA RTX 4070).
+
+The interim model overfitted quickly: its best validation epoch was 3 out of 33. Its cosine schedule was also set for 200 epochs while runs stopped around epoch 33, so the learning rate barely decayed. Two changes reduced the overfitting. First, the per-series heads held 366,300 of the model's 1.17M parameters (55 heads, each mapping 13 × 128 values to 4 weeks; a shared head needs 6,660), far too many for 414 training windows, so we replaced them with one shared head. Second, we lowered the learning rate from 5 × 10⁻⁴ to 2 × 10⁻⁴ and sized the schedule to the real run length. In a single-seed run, fixing the schedule alone did not help (validation MAE 0.086, against 0.082 for the interim model). With both changes the best validation epoch moved to between 20 and 34 for the three seeds of the final model (Figure 6, `results/figures/overfitting_fix.png`). Training loss still keeps falling after that, so overfitting is reduced rather than gone, and early stopping still matters.
+
+**Tuning.** We tuned on the validation season only; the test seasons were never used for any choice. The starting configuration (the one above) came from four single-seed comparison runs: the interim model, the schedule fix alone, the shared head, and the shared head with the lower learning rate. From there we changed one setting at a time and trained each value with 3 seeds: learning rate (1, 2, 5 and 10 × 10⁻⁴), dropout (0.1, 0.2, 0.3), weight decay (0.01, 0.05, 0.1), model size (d_model 64, 128 or 256 with 2 to 4 blocks, the feed-forward width always twice d_model), input length (28, 52 and 104 weeks), shared vs. per-series heads, and 60 vs. 100 epochs: 18 configurations and 54 runs in total (`src/tune.py`). We used 28 rather than 26 weeks because the input length has to be a multiple of the 4-week patch. With only one validation season the seed-to-seed spread is about as large as most differences between settings, so we fixed a selection rule before looking at the results: within each setting, any value whose mean validation MAE is no more than one standard deviation above the best mean (using the standard deviation over seeds of the best value) counts as a tie. Among tied values we keep the current one if it is tied, and otherwise the one with the fewest parameters. The rule kept the starting value in every group, so the final configuration is: shared head, d_model 128, 3 blocks, 4 attention heads, feed-forward width 256, input length 52 weeks, 806,660 parameters. Because settings were tuned one at a time, interactions between them were not explored. The results are in section 6.2.
 
 ### 4.3 Evaluation
 
@@ -203,7 +207,47 @@ TBD: transformer and PatchTST results, per season, COVID period, WIS, forecast p
 
 <!-- Owner: Ashwath -->
 
-TBD
+All numbers in this section are validation MAE on the 2018-19 season, the mean and standard deviation over 3 seeds. Full results for all 54 runs are in `results/tuning/tuning_table.csv`.
+
+<!-- Table numbers 10-12 are provisional so they don't clash with Tables 5-8 in later sections; renumber at the end. -->
+
+**Output head.** The shared head is the one design choice with a clear effect. At the same settings, it reaches a validation MAE of 0.0762 ± 0.0026, against 0.0834 ± 0.0015 with one head per series (Table 10). The difference is about three standard deviations, and the per-series model stops improving earlier (best epoch 10 to 25). At the same learning rate, the shared head alone lowers validation MAE by 0.007, so the gain over the interim model is not just the lower learning rate.
+
+**Table 10.** Shared vs. per-series output head, same settings otherwise.
+
+| Head | Parameters | Validation MAE | Best epoch (3 seeds) |
+|---|---|---|---|
+| Shared (final) | 806,660 | 0.0762 ± 0.0026 | 20-34 |
+| One per series | 1,166,300 | 0.0834 ± 0.0015 | 10-25 |
+
+**Model size.** Model size makes little difference (Table 11, Figure 7). Across a 23-fold range in parameters, from 140k to 3.2M, validation MAE changes by about 0.005. Every model with 3 or more blocks is within one standard deviation of the best (128 × 4); only the two 2-block models are slightly worse. A model four times larger than the final one (256 × 3, 3.2M parameters) does no better, so with 414 training windows the extra capacity does not help.
+
+**Table 11.** Model-size ablation (d_model × number of blocks).
+
+| Model | Parameters | Validation MAE | Best epoch (3 seeds) |
+|---|---|---|---|
+| 64 × 2 | 139,780 | 0.0788 ± 0.0040 | 17-48 |
+| 64 × 3 | 206,724 | 0.0771 ± 0.0047 | 38-50 |
+| 128 × 2 | 541,700 | 0.0801 ± 0.0003 | 10-20 |
+| 128 × 3 (final) | 806,660 | 0.0762 ± 0.0026 | 20-34 |
+| 128 × 4 | 1,071,620 | 0.0750 ± 0.0029 | 14-46 |
+| 256 × 3 | 3,186,180 | 0.0761 ± 0.0023 | 7-23 |
+
+**Input length.** Two years of input is clearly worse than one: with L = 104 the validation MAE is 0.0859 ± 0.0010, against 0.0762 for L = 52, and the model reaches its best epoch after as few as 3 epochs (Table 12, Figure 7). Part of this is less training data, because every window needs two full years of history, which leaves 362 training windows instead of 414. L = 28 and L = 52 are tied, so we kept 52 weeks, which covers one full season.
+
+**Table 12.** Input-length ablation.
+
+| Input length (weeks) | Training windows | Validation MAE | Best epoch (3 seeds) |
+|---|---|---|---|
+| 28 | 438 | 0.0758 ± 0.0029 | 24-35 |
+| 52 (final) | 414 | 0.0762 ± 0.0026 | 20-34 |
+| 104 | 362 | 0.0859 ± 0.0010 | 3-22 |
+
+**Figure 7** (`results/figures/ablation_model_size_input_length.png`) shows the model-size and input-length results with one-standard-deviation bars.
+
+**Other settings.** Learning rates of 1, 2, 5 and 10 × 10⁻⁴ gave 0.0778, 0.0762, 0.0798 and 0.0778. Dropout 0.1, 0.2 and 0.3 gave 0.0758, 0.0762 and 0.0776. Weight decay 0.01, 0.05 and 0.1 all gave 0.0762: at a learning rate of 2 × 10⁻⁴ a run has at most 780 optimiser steps (13 per epoch), so even with a weight decay of 0.1 AdamW shrinks the weights by at most about 1.5% over a whole run, and it has almost no effect. Training for 100 instead of 60 epochs also gave 0.0762, and with a learning rate of 1 × 10⁻⁴ the longer schedule matched the final configuration within seed noise (0.0760 ± 0.0013). Only a few settings are clearly worse than the final configuration: per-series heads, the 104-week input, a learning rate of 5 × 10⁻⁴ (0.0798) and the two 2-block models. Every other difference is within the spread between seeds. A single validation season cannot separate most settings, and we do not claim that the chosen values are better than their neighbours.
+
+**Quantile forecasts.** The quantile version of the final model has a median test MAE of 0.1045 ± 0.0015, close to the point model (0.1057 ± 0.0022). Its 80% interval (0.1 to 0.9 quantile) contains 79.6% of the observed test values overall (78.4%, 81.0% and 79.5% for the three seeds). Coverage falls with the horizon, from 84.8% one week ahead to 80.1%, 77.7% and 75.9% at two, three and four weeks, so the intervals are slightly too wide at one week and slightly too narrow at three and four. By season it ranges from 72.0% in 2022-23, which peaked nationally in week 47, earlier than any training season, to 84.0% in 2023-24. No forecast had crossing quantiles. WIS for these forecasts is reported in section 6.1.
 
 ### 6.3 Q1: Do younger age groups lead?
 
@@ -302,7 +346,9 @@ TBD: what the answers to Q1 and Q2 mean together.
 - *Mislabelled age fields in the API documentation.* The Delphi documentation lists `num_age_2` to `num_age_5` as 25-49, 50-64, 65+ and unknown, which does not match the data: `num_age_2` stops at epiweek 39 of 2009, exactly when `num_age_3` and `num_age_4` start. Delphi's ingestion code shows the fields are really 25-64 (old band), 25-49, 50-64 and 65+, so we used those labels.
 - *ARIMA convergence.* With the default iteration limit, 18 of the 55 chosen ARIMA fits had not converged, which we only noticed because the warnings had been hidden. Raising the limit and skipping non-converged candidate orders fixed it and made ARIMA's test MAE slightly worse (0.123 to 0.126).
 - *Data revisions.* FluView data is preliminary and may change, so we committed a fixed snapshot.
-- TBD: model training challenges (Ashwath), PatchTST and evaluation challenges (Aksshaj).
+- *Overfitting with little data.* With only nine training seasons (414 windows), the interim model was best after 3 epochs. The fix was to remove parameters rather than add regularisation: one shared output head instead of 55 per-series heads, together with a lower learning rate (section 4.2). The validation season is also small (49 windows), so differences between settings were mostly within seed noise. We dealt with this by training every configuration with 3 seeds and fixing the selection rule before looking at the results.
+- *Input length and patch size.* The planned 26-week input is not a multiple of the 4-week patch length, so the input-length ablation uses 28 weeks instead.
+- TBD: PatchTST and evaluation challenges (Aksshaj).
 
 ## 9. Conclusion and Future Work
 
@@ -316,7 +362,7 @@ TBD
 
 **Rahul Chithra Shiva.** TBD
 
-**Ashwath David.** TBD
+**Ashwath David.** Designed and implemented the transformer (`src/model.py`), with patch tokens, region, age-group, position and time-of-year embeddings, and blocks that alternate temporal and cross-series attention. Added the shared output head and the quantile head, whose quantiles cannot cross. Wrote the training script (`src/train.py`), including the options the other experiments use (series sets, COVID seasons in training, quantile output) and a function that reloads any saved model for the attention analysis. Found that the per-series output heads caused the interim model's overfitting and reduced it with a shared head and a lower learning rate. Ran the tuning study (`src/tune.py`, 18 configurations with 3 seeds each, 54 runs), which also gives the model-size and input-length ablations, and the final runs of the point and quantile models. Wrote section 4.2, section 6.2 and the model figures, and presented the model part of the talk.
 
 **Anantha Aksshaj Erigisetty.** TBD
 
@@ -331,9 +377,10 @@ TBD
 7. Centers for Disease Control and Prevention (n.d.). U.S. Influenza Surveillance: Purpose and Methods (FluView, ILINet). https://www.cdc.gov/fluview/overview/index.html (accessed 1 November 2026).
 8. CMU Delphi Group (n.d.). Delphi Epidata API, FluView endpoint. https://cmu-delphi.github.io/delphi-epidata/api/fluview.html (accessed 1 November 2026). Data ingestion code: https://github.com/cmu-delphi/delphi-epidata
 9. Hyndman, R. J., and Athanasopoulos, G. (2021). Forecasting: Principles and Practice, 3rd edition, Section 10.5 (Dynamic harmonic regression). OTexts. https://otexts.com/fpp3/
-10. Loshchilov, I., and Hutter, F. (2019). Decoupled Weight Decay Regularization. ICLR.
-11. Nie, Y., Nguyen, N. H., Sinthong, P., and Kalagnanam, J. (2023). A Time Series is Worth 64 Words: Long-term Forecasting with Transformers. ICLR.
-12. Paszke, A., et al. (2019). PyTorch: An Imperative Style, High-Performance Deep Learning Library. Advances in Neural Information Processing Systems 32 (NeurIPS 2019).
-13. Seabold, S., and Perktold, J. (2010). Statsmodels: Econometric and Statistical Modeling with Python. Proceedings of the 9th Python in Science Conference, 92-96.
-14. Vaswani, A., et al. (2017). Attention Is All You Need. Advances in Neural Information Processing Systems 30 (NIPS 2017).
-15. Wu, N., Green, B., Ben, X., and O'Banion, S. (2020). Deep Transformer Models for Time Series Forecasting: The Influenza Prevalence Case. arXiv:2001.08317.
+10. Koenker, R., and Bassett, G. (1978). Regression Quantiles. Econometrica, 46(1), 33-50.
+11. Loshchilov, I., and Hutter, F. (2019). Decoupled Weight Decay Regularization. ICLR.
+12. Nie, Y., Nguyen, N. H., Sinthong, P., and Kalagnanam, J. (2023). A Time Series is Worth 64 Words: Long-term Forecasting with Transformers. ICLR.
+13. Paszke, A., et al. (2019). PyTorch: An Imperative Style, High-Performance Deep Learning Library. Advances in Neural Information Processing Systems 32 (NeurIPS 2019).
+14. Seabold, S., and Perktold, J. (2010). Statsmodels: Econometric and Statistical Modeling with Python. Proceedings of the 9th Python in Science Conference, 92-96.
+15. Vaswani, A., et al. (2017). Attention Is All You Need. Advances in Neural Information Processing Systems 30 (NIPS 2017).
+16. Wu, N., Green, B., Ben, X., and O'Banion, S. (2020). Deep Transformer Models for Time Series Forecasting: The Influenza Prevalence Case. arXiv:2001.08317.
