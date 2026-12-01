@@ -155,7 +155,7 @@ TBD: WIS definition for the quantile forecasts (Bracher et al., 2021), the test 
 
 <!-- Owner: Rahul -->
 
-All experiments use the final configuration of the full model and change one thing. Each is trained with 3 seeds, and we report the mean and standard deviation over seeds. They are run with `src/experiments.py`.
+All experiments use the final configuration of the full model and change one thing. Each is trained with 3 seeds, and we report the mean and standard deviation over seeds. They are run with `src/experiments.py`. Training the same model with the same seed on a CPU and on a GPU does not give exactly the same weights (seed 0: test MAE 0.111 on a laptop CPU, 0.108 on the GPU used for the main results), so for these comparisons the full model is trained again on the same machine as the other versions. The headline numbers in section 6.1 are from the original GPU runs.
 
 **Q1, lag correlation.** As a check that does not involve any model, for every region and season we shift the 65+ series against each younger series by k weeks (k from -8 to 8) and find the k with the highest Pearson correlation between younger[t] and 65+[t + k]. A best k above 0 means the younger group leads 65+ by k weeks. We use log(1 + rate), the same scale the models see, and compute the correlation within one season at a time, so the lag reflects that season's epidemic rather than the shared yearly cycle. COVID seasons are excluded. We report this for the training and validation seasons (2009-10 to 2018-19, 110 region-seasons) and for the test seasons (44 region-seasons), so it can be compared directly with attention measured on the test seasons. (`src/lag_analysis.py`)
 
@@ -234,12 +234,17 @@ This changes the picture from peak timing (Table 2), where 0-4 looked like the c
 
 | Version | 1 wk | 2 wk | 3 wk | 4 wk | All |
 |---|---|---|---|---|---|
-| Full (55 series) | TBD | TBD | TBD | TBD | TBD |
-| Without 0-4 and 5-24 (33 series) | TBD | TBD | TBD | TBD | TBD |
-| 65+ only (11 series) | TBD | TBD | TBD | TBD | TBD |
+| Full (55 series) | 0.039 ± 0.002 | 0.061 ± 0.002 | 0.075 ± 0.002 | 0.083 ± 0.002 | 0.065 ± 0.002 |
+| Without 0-4 and 5-24 (33 series) | 0.040 ± 0.000 | 0.065 ± 0.001 | 0.082 ± 0.003 | 0.095 ± 0.006 | 0.071 ± 0.003 |
+| 65+ only (11 series) | 0.040 ± 0.001 | 0.063 ± 0.003 | 0.076 ± 0.003 | 0.085 ± 0.003 | 0.066 ± 0.002 |
+| Full, no cross-series attention (55 series, each from its own history) | 0.039 ± 0.000 | 0.061 ± 0.001 | 0.075 ± 0.001 | 0.086 ± 0.001 | 0.065 ± 0.001 |
 | ARIMA (for reference) | 0.041 | 0.067 | 0.085 | 0.098 | 0.073 |
 
-TBD: discussion, **Figure 5** (`results/figures/q2_65plus_mae.png`).
+All three versions were trained on the same machine with the same settings; only the input series change (section 5). Figure 5 (`results/figures/q2_65plus_mae.png`) shows the same numbers by horizon.
+
+The model without 0-4 and 5-24 is the worst version at every horizon from 2 weeks on, and the gap grows with the horizon: at 4 weeks its 65+ MAE is 0.095, against 0.083 for the full model, about 14% higher and about twice the larger seed spread. At 1 week the three versions are almost the same.
+
+The full model and the 65+-only model, however, are tied (0.065 vs 0.066, inside one standard deviation), and so is the full model without cross-series attention (0.065, section 6.5), where every series is forecast from its own history only. So the answer to Q2 is no: in our runs, seeing the younger groups does not make the 65+ forecast better than what the 65+ series' own history already gives. What we do see is that adding the 25-49 and 50-64 series without the younger groups makes the 65+ forecast worse, and adding 0-4 and 5-24 back removes that gap. The adult groups move at the same time as 65+ (Table 5), so they add little that 65+ does not already show, and the model seems to fit noise in them. The younger groups lead 65+ (Table 5), which may be why they make up for it at longer horizons, but this is a guess we cannot test with 3 seeds and one validation season. All three versions beat ARIMA on 65+ at horizons 2 to 4.
 
 **No age groups.** **Table 7.** Test error on the 11 region totals.
 
@@ -248,9 +253,9 @@ TBD: discussion, **Figure 5** (`results/figures/q2_65plus_mae.png`).
 | Naive | 0.313 | 0.563 | 0.765 | 0.941 | 0.646 | 1.144 |
 | Seasonal naive | 0.914 | 0.912 | 0.909 | 0.904 | 0.910 | 1.518 |
 | ARIMA | 0.273 | 0.477 | 0.630 | 0.741 | 0.530 | 0.999 |
-| Transformer, totals only | TBD | TBD | TBD | TBD | TBD | TBD |
+| Transformer, totals only (3 seeds) | 0.259 | 0.433 | 0.557 | 0.647 | 0.474 ± 0.038 | 0.916 |
 
-The errors are larger than in Table 3 because a region total is the sum of five age-group rates.
+The errors are larger than in Table 3 because a region total is the sum of five age-group rates. Without any age information the same architecture still beats ARIMA at every horizon, by 11% overall (0.474 vs 0.530), with the gap growing from 5% at 1 week to 13% at 4 weeks. The seed spread is larger than for the age-group models (0.433 to 0.507), since each run only has 11 series to learn from.
 
 ### 6.5 Ablations: cross-series attention and COVID seasons in training
 
@@ -260,11 +265,17 @@ The errors are larger than in Table 3 because a region total is the sum of five 
 
 | Version | Test MAE | Test RMSE | COVID MAE | COVID RMSE |
 |---|---|---|---|---|
-| Full model | TBD | TBD | TBD | TBD |
-| No cross-series attention | TBD | TBD | TBD | TBD |
-| COVID seasons in training | TBD | TBD | TBD | TBD |
+| Full model | 0.109 ± 0.005 | 0.224 ± 0.007 | 0.114 ± 0.012 | 0.223 ± 0.017 |
+| No cross-series attention | 0.106 ± 0.002 | 0.222 ± 0.001 | 0.106 ± 0.002 | 0.214 ± 0.001 |
+| COVID seasons in training | 0.109 ± 0.003 | 0.232 ± 0.006 | 0.090 ± 0.007* | 0.198 ± 0.008* |
 
-TBD: discussion.
+\* In-sample: this model was trained on the COVID seasons.
+
+The full model here is the same configuration as in section 6.1, retrained on the machine used for the other experiments (test MAE 0.111 / 0.104 / 0.114 by seed, vs 0.108 / 0.104 / 0.105 for the GPU runs).
+
+**Cross-series attention.** Turning it off does not make the test error worse. The model without it has a slightly lower mean (0.106 vs 0.109) and a much smaller spread over seeds, but the difference is inside the full model's seed spread, and the GPU runs of the full model (0.106 ± 0.002) match it. The same holds for the 65+ series alone (0.065 with and without). On the validation season cross-attention did look better (best validation MAE 0.074 to 0.076 with it, 0.079 to 0.080 without), but this did not carry over to the test seasons. So cross-series attention, the part we added on top of PatchTST-style patching, does not lower the average error in our setup. It is still what lets the full model use the other series at all, which is what Q2 and the attention analysis (section 6.3) look at, but we cannot claim it improves accuracy.
+
+**COVID seasons in training.** Adding the 102 COVID-period windows leaves the test MAE unchanged (0.109 vs 0.109) and makes the RMSE slightly worse. By season it helps the first season after COVID (2022-23: 0.118 vs 0.130) and hurts the last (2025-26: 0.120 vs 0.111). Its COVID-period numbers are in-sample, so they are not comparable with the other rows. Keeping the COVID seasons out of training, as in the main runs, costs nothing on the test seasons.
 
 ## 7. Discussion and Limitations
 

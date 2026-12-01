@@ -1,0 +1,7 @@
+model,split,MAE_mean,MAE_std,RMSE_mean,RMSE_std,n_seeds,note
+full,covid,0.1143,0.0115,0.223,0.0165,3,
+full,test,0.1094,0.0053,0.2242,0.0069,3,
+no_cross,covid,0.1061,0.0016,0.2138,0.0007,3,
+no_cross,test,0.1062,0.0017,0.2215,0.0009,3,
+covid,covid,0.0902,0.0074,0.1978,0.0079,3,in-sample (trained on these seasons)
+covid,test,0.1093,0.0025,0.232,0.0062,3,

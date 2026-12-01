@@ -11,8 +11,11 @@ combined table from `src.evaluate` only has models of the 55 age-group series.
     python -m src.experiments run all
     python -m src.experiments summarize
 
-The full model is Ashwath's final run, read from
-results/predictions/transformer_s<seed>.csv (change with --full).
+The full model is trained again here (experiment "full", no changes), so all
+the runs that get compared were trained on the same machine. Training on a
+CPU and on a GPU gives slightly different models for the same seed. Without
+those runs the summary falls back to results/predictions/<full>_s<seed>.csv,
+Ashwath's final runs by default (change with --full).
 """
 import argparse
 import shutil
@@ -36,13 +39,14 @@ FIG_DIR = ROOT / "results" / "figures"
 
 SEEDS = [0, 1, 2]
 
-# Settings of the final full model. Copy them here from Ashwath's final
-# configuration so every experiment differs from the full model in one thing
-# only. Empty means the train.py defaults (transformer v1).
+# Settings of the final full model, passed to train.py so every experiment
+# differs from it in one thing only. The final configuration is the train.py
+# defaults, so this stays empty.
 FINAL_CONFIG = {}
 
 # What each experiment changes compared with the full model.
 EXPERIMENTS = {
+    "full": [],  # final model as it is, the reference for everything below
     "no_young": ["--series", "no_young"],  # Q2: 0-4 and 5-24 removed from the input
     "age65plus": ["--series", "age65plus"],  # Q2: only the 11 65+ series
     "totals": ["--series", "totals"],  # no age groups: 11 region totals
@@ -80,6 +84,9 @@ def run(exps, seeds):
             continue
         for seed in seeds:
             name = run_name(exp, seed)
+            if (EXP_DIR / f"{name}.csv").exists():
+                print(f"skip {name}: already done")
+                continue
             config = [x for k, v in FINAL_CONFIG.items() for x in (f"--{k}", str(v))]
             cmd = [sys.executable, "-m", "src.train", "--name", name, "--seed", str(seed), *config, *EXPERIMENTS[exp]]
             print(f"\n== {exp}, seed {seed}: {' '.join(cmd[2:])}", flush=True)
@@ -103,10 +110,9 @@ def move_outputs(name):
 
 def load_runs(exp, full):
     """Prediction frames of one experiment, one per seed that exists."""
-    if exp == "full":
+    paths = [EXP_DIR / f"{run_name(exp, s)}.csv" for s in SEEDS]
+    if exp == "full" and not any(p.exists() for p in paths):
         paths = [PRED_DIR / f"{full}_s{s}.csv" for s in SEEDS]
-    else:
-        paths = [EXP_DIR / f"{run_name(exp, s)}.csv" for s in SEEDS]
     return [pd.read_csv(p) for p in paths if p.exists()]
 
 
@@ -136,9 +142,13 @@ def by_horizon(runs):
 
 
 def q2_table(full):
-    """65+ error on the test seasons for the three versions that forecast 65+."""
+    """65+ error on the test seasons for every version that forecasts 65+.
+
+    no_cross is included because it forecasts each series from its own
+    history only, so it shows what 65+ gets without any other series.
+    """
     frames = {}
-    for exp in ["full", "no_young", "age65plus"]:
+    for exp in ["full", "no_young", "age65plus", "no_cross"]:
         runs = [r[(r["split"] == "test") & (r["age_group"] == "age65plus")] for r in load_runs(exp, full)]
         if runs:
             frames[exp] = by_horizon(runs)
@@ -148,7 +158,11 @@ def q2_table(full):
 
 
 def ablation_table(full):
-    """All-series test and COVID-period error for full vs no_cross vs covid."""
+    """All-series test and COVID-period error for full vs no_cross vs covid.
+
+    The covid model was trained on the COVID seasons, so its COVID-period
+    error is in-sample. It is kept in the table but marked.
+    """
     frames = {}
     for exp in ["full", "no_cross", "covid"]:
         runs = load_runs(exp, full)
@@ -156,7 +170,13 @@ def ablation_table(full):
             frames[exp] = over_seeds(runs, ["split"])
         else:
             print(f"  ablation: no runs for {exp} yet")
-    return pd.concat(frames, names=["model"]) if frames else None
+    if not frames:
+        return None
+    out = pd.concat(frames, names=["model"])
+    out["note"] = ""
+    if ("covid", "covid") in out.index:
+        out.loc[("covid", "covid"), "note"] = "in-sample (trained on these seasons)"
+    return out
 
 
 def totals_table():
@@ -178,15 +198,23 @@ def totals_table():
 def plot_q2(table, path):
     colors = {"full": "#2a78d6", "no_young": "#eb6834", "age65plus": "#1baf7a"}
     fig, ax = plt.subplots(figsize=(6.4, 3.8))
-    for exp in table.index.get_level_values("model").unique():
+    arima_path = PRED_DIR / "arima.csv"
+    if arima_path.exists():
+        a = pd.read_csv(arima_path)
+        a = a[(a["split"] == "test") & (a["age_group"] == "age65plus")]
+        mae = (a["y_pred"] - a["y_true"]).abs().groupby(a["horizon"]).mean()
+        ax.plot(mae.index, mae.values, color="#8a8a86", lw=1.5, ls="--", marker="s", ms=5, label="ARIMA")
+    models = [m for m in table.index.get_level_values("model").unique() if m in colors]
+    for i, exp in enumerate(models):
         part = table.loc[exp].drop(index="all")
-        x = part.index.astype(int)
+        # small sideways shift so overlapping points and error bars stay visible
+        x = part.index.astype(int) + (i - (len(models) - 1) / 2) * 0.06
         ax.errorbar(x, part["MAE_mean"], yerr=part["MAE_std"].fillna(0), color=colors[exp], lw=2,
                     marker="o", ms=7, mec="white", mew=1.5, capsize=3, label=LABELS[exp])
     ax.set_xticks([1, 2, 3, 4])
     ax.set_xlabel("Forecast horizon (weeks ahead)")
     ax.set_ylabel("65+ MAE (percentage points)")
-    ax.set_title("65+ error on the test seasons, mean over seeds", loc="left", fontsize=11)
+    ax.set_title("65+ error on the test seasons (mean and SD over 3 seeds)", loc="left", fontsize=11)
     ax.set_ylim(bottom=0)
     ax.spines[["top", "right"]].set_visible(False)
     ax.grid(axis="y", color="#e6e6e3", lw=0.8)
@@ -221,7 +249,8 @@ def main():
     r.add_argument("exps", nargs="+", choices=list(EXPERIMENTS) + ["all"])
     r.add_argument("--seeds", type=int, nargs="+", default=SEEDS)
     s = sub.add_parser("summarize")
-    s.add_argument("--full", default="transformer", help="full-model files are <full>_s<seed>.csv")
+    s.add_argument("--full", default="transformer",
+                   help="if there are no exp_full runs, read the full model from <full>_s<seed>.csv")
     args = p.parse_args()
 
     if args.cmd == "run":
