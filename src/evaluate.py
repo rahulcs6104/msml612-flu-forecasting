@@ -15,6 +15,9 @@ reads top-level prediction CSVs from a fetched Git branch or commit without
 checking it out. Example:
 python -m src.evaluate --comparison --prediction-ref origin/ashwath/training-fix
 Use a separate --output-dir to preserve earlier metric tables.
+--forecast-plots instead saves rolling-origin forecast examples and their
+underlying data. Defaults: national 65+ and 5-24, first test season, horizons
+1 and 4, seed 0 (chosen in advance; no averaging of predictive intervals).
 """
 import argparse
 import hashlib
@@ -305,6 +308,123 @@ def evaluate_files(paths):
     return summarize(predictions)
 
 
+def forecast_plot_data(predictions, series, season, horizon, seed=0):
+    """Align a quantile model and two baselines at the requested target weeks.
+
+    Observations use all available horizons so early-season observed values
+    remain visible even when a four-week-ahead forecast is not available.
+    A separate forecast origin contributes each plotted prediction.
+    """
+    from src.data import epiweek_to_date
+
+    if horizon not in [1, 2, 3, 4]:
+        raise ValueError("Plot horizon must be between 1 and 4")
+    quantile_model = f"transformer_quantile_s{seed}"
+    names = [quantile_model, f"patchtst_s{seed}", "arima"]
+    missing = [name for name in names if name not in predictions]
+    if missing:
+        raise ValueError(f"Missing plot models: {', '.join(missing)}")
+    selected = {}
+    for name in names:
+        frame = predictions[name]
+        mask = (frame["split"].eq("test") & frame["series"].eq(series)
+                & forecast_seasons(frame["target_epiweek"]).eq(season))
+        part = frame.loc[mask & frame["horizon"].eq(horizon)].sort_values("target_epiweek").copy()
+        if part.empty:
+            raise ValueError(f"No forecasts for {name}, {series}, {season}, horizon {horizon}")
+        if part["target_epiweek"].duplicated().any():
+            raise ValueError("More than one forecast per target week at a fixed horizon")
+        selected[name] = part
+    check_comparable(selected)
+    if quantile_scores(selected[quantile_model]) is None:
+        raise ValueError("The transformer plot requires q10/q90 quantiles")
+    observed = predictions[quantile_model]
+    observed = observed.loc[
+        observed["split"].eq("test") & observed["series"].eq(series)
+        & forecast_seasons(observed["target_epiweek"]).eq(season)
+    ]
+    if observed.groupby("target_epiweek")["y_true"].nunique().gt(1).any():
+        raise ValueError("Observed values disagree between forecast horizons")
+    observed = observed[["target_epiweek", "y_true"]].drop_duplicates().sort_values("target_epiweek")
+    observed = observed.assign(series=series, season=season)
+    observed["target_date"] = observed["target_epiweek"].map(epiweek_to_date)
+    frames = []
+    for name, part in selected.items():
+        part["model"] = name
+        part["season"] = season
+        part["target_date"] = part["target_epiweek"].map(epiweek_to_date)
+        part["forecast"] = (part["q50"] if name == quantile_model and "q50" in part else part["y_pred"])
+        frames.append(part)
+    return pd.concat(frames, ignore_index=True), observed.reset_index(drop=True)
+
+
+def plot_forecast_examples(predictions, series, season, horizons, seed, output_dir):
+    """Save a figure per horizon and return the exact data behind the figures."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.dates as mdates
+    import matplotlib.pyplot as plt
+
+    if not series or not horizons or len(set(series)) != len(series) or len(set(horizons)) != len(horizons):
+        raise ValueError("Choose nonempty, unique series and horizons for plotting")
+    quantile_model = f"transformer_quantile_s{seed}"
+    labels = {quantile_model: "Quantile model median", f"patchtst_s{seed}": "PatchTST", "arima": "ARIMA"}
+    colors = {quantile_model: "#245ca6", f"patchtst_s{seed}": "#cd691e", "arima": "#25836e"}
+    styles = {quantile_model: "-", f"patchtst_s{seed}": "--", "arima": ":"}
+    # Prepare all panels before writing anything, so missing inputs fail early.
+    panels = {(h, s): forecast_plot_data(predictions, s, season, h, seed)
+              for h in horizons for s in series}
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    files, plot_rows, observations = [], [], []
+    for horizon in horizons:
+        fig, axes = plt.subplots(len(series), 1, figsize=(12, 3.1 * len(series) + 1.2),
+                                 sharex=True, squeeze=False)
+        for axis, name in zip(axes[:, 0], series):
+            data, truth = panels[(horizon, name)]
+            plot_rows.append(data)
+            observations.append(truth)
+            axis.plot(truth["target_date"], truth["y_true"], color="#20252b", linewidth=2.1,
+                      label="Observed", zorder=4)
+            quantiles = data[data["model"].eq(quantile_model)]
+            axis.fill_between(quantiles["target_date"], quantiles["q10"], quantiles["q90"],
+                              color=colors[quantile_model], alpha=0.16, linewidth=0,
+                              label="80% prediction interval", zorder=1)
+            for model in labels:
+                part = data[data["model"].eq(model)]
+                axis.plot(part["target_date"], part["forecast"], color=colors[model],
+                          linestyle=styles[model], linewidth=1.6, label=labels[model], zorder=3)
+            region, age = name.split("_", 1)
+            age_label = {"age65plus": "65+", "age5_24": "5–24", "age0_4": "0–4",
+                         "age25_49": "25–49", "age50_64": "50–64"}.get(age, age)
+            region_label = "National" if region == "nat" else region.upper()
+            axis.set_title(f"{region_label}, ages {age_label}", loc="left", fontsize=12, pad=9)
+            axis.set_ylabel("ILI visits as %\nof all patient visits", fontsize=10)
+            axis.set_ylim(bottom=0)
+            axis.set_xlim(truth["target_date"].min().replace(day=1),
+                          truth["target_date"].max() + pd.offsets.MonthEnd(0))
+            axis.grid(axis="y", color="#e4e8ed", linewidth=.7)
+            axis.spines[["top", "right"]].set_visible(False)
+            axis.spines[["left", "bottom"]].set_color("#b8bfc7")
+        axes[-1, 0].xaxis.set_major_locator(mdates.MonthLocator())
+        axes[-1, 0].xaxis.set_major_formatter(mdates.DateFormatter("%b"))
+        axes[-1, 0].set_xlabel("Target week (MMWR week start)", fontsize=10)
+        fig.suptitle(f"{season} season · {horizon}-week-ahead forecasts · seed {seed}",
+                     fontsize=15, x=.08, ha="left", y=.98)
+        handles, legend_labels = axes[0, 0].get_legend_handles_labels()
+        fig.legend(handles, legend_labels, loc="upper center", bbox_to_anchor=(.51, .925),
+                   ncol=5, frameon=False, fontsize=9)
+        fig.text(.08, .035, "Rolling-origin forecasts: each target week uses a different forecast origin.\n"
+                 "Shading is one model's central 80% prediction interval, not variation across seeds.",
+                 fontsize=9, color="#505965", va="bottom")
+        fig.subplots_adjust(left=.08, right=.98, top=.83, bottom=.16, hspace=.36)
+        path = output_dir / f"forecast_examples_{season}_h{horizon}_s{seed}.png"
+        fig.savefig(path, dpi=200, facecolor="white")
+        plt.close(fig)
+        files.append(path)
+    return files, pd.concat(plot_rows, ignore_index=True), pd.concat(observations).drop_duplicates()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*", type=Path, help="Prediction CSVs (default: all models)")
@@ -312,8 +432,41 @@ def main():
     parser.add_argument("--comparison", action="store_true", help="Include seasons and mean/SD across seeds")
     parser.add_argument("--prediction-ref", action="append", default=[],
                         help="Also read predictions from a fetched Git branch/commit (repeatable)")
+    parser.add_argument("--forecast-plots", action="store_true", help="Save forecast examples instead of metric tables")
+    parser.add_argument("--plot-season", default="2022-23")
+    parser.add_argument("--plot-series", nargs="+", default=["nat_age65plus", "nat_age5_24"])
+    parser.add_argument("--plot-horizons", nargs="+", type=int, default=[1, 4])
+    parser.add_argument("--plot-seed", type=int, default=0)
+    parser.add_argument("--plot-dir", type=Path, default=ROOT / "results/figures/final")
     args = parser.parse_args()
     paths = args.files or sorted(PRED_DIR.glob("*.csv"))
+    if args.forecast_plots:
+        try:
+            predictions, manifest = comparison_inputs(paths, args.prediction_ref)
+            files, plotted, observed = plot_forecast_examples(
+                predictions, args.plot_series, args.plot_season, args.plot_horizons,
+                args.plot_seed, args.plot_dir,
+            )
+            args.output_dir.mkdir(parents=True, exist_ok=True)
+            plotted.to_csv(args.output_dir / "forecast_examples.csv", index=False)
+            observed.to_csv(args.output_dir / "forecast_examples_observed.csv", index=False)
+            names = set(plotted["model"])
+            manifest["inputs"] = [entry for entry in manifest["inputs"] if entry["model"] in names]
+            manifest.update(
+                evaluator_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                series=args.plot_series, season=args.plot_season,
+                horizons=args.plot_horizons, seed=args.plot_seed,
+                selection="Prespecified national age groups, first test season and seed 0 by default; no performance selection",
+                interval="Single quantile model central 80% interval; no averaging of interval bounds across seeds",
+                forecast_setup="Rolling-origin; x-axis is target week; predictions matched by origin, target and horizon",
+                figures=[path.name for path in files],
+            )
+            (args.output_dir / "forecast_examples_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+            for path in files:
+                print(f"Saved {path}")
+            return
+        except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+            parser.error(str(exc))
     try:
         if args.comparison:
             predictions, manifest = comparison_inputs(paths, args.prediction_ref)

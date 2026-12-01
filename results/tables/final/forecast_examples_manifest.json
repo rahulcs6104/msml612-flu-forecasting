@@ -1,0 +1,60 @@
+{
+  "local_head": "93f216d569b5e5764cc027d8ed539d7024ebf436",
+  "references": {
+    "51b493b2168073493c0c294b4578f112993e7fea": "51b493b2168073493c0c294b4578f112993e7fea"
+  },
+  "inputs": [
+    {
+      "model": "arima",
+      "sha256": "4d225f3692baf08edba1e3211f4ce474a059510cf1f95426a4577763d375594a",
+      "sources": [
+        {
+          "path": "results/predictions/arima.csv",
+          "commit": null
+        },
+        {
+          "path": "results/predictions/arima.csv",
+          "commit": "51b493b2168073493c0c294b4578f112993e7fea"
+        }
+      ]
+    },
+    {
+      "model": "patchtst_s0",
+      "sha256": "55a26d99edc9cc72fd2df9d2fadfa79a2ff76211e5a9779d500b31a1e7d4f1f5",
+      "sources": [
+        {
+          "path": "results/predictions/patchtst_s0.csv",
+          "commit": null
+        }
+      ]
+    },
+    {
+      "model": "transformer_quantile_s0",
+      "sha256": "8376759d16bc3dcc1e1051d998b79e4e32b1d12e6d1b33bd28d4675b27cb325e",
+      "sources": [
+        {
+          "path": "results/predictions/transformer_quantile_s0.csv",
+          "commit": "51b493b2168073493c0c294b4578f112993e7fea"
+        }
+      ]
+    }
+  ],
+  "evaluator_sha256": "96537d2c933cdad743e223e05213844df7bcdfc9c9afca835cc4ed8a38dc7753",
+  "series": [
+    "nat_age65plus",
+    "nat_age5_24"
+  ],
+  "season": "2022-23",
+  "horizons": [
+    1,
+    4
+  ],
+  "seed": 0,
+  "selection": "Prespecified national age groups, first test season and seed 0 by default; no performance selection",
+  "interval": "Single quantile model central 80% interval; no averaging of interval bounds across seeds",
+  "forecast_setup": "Rolling-origin; x-axis is target week; predictions matched by origin, target and horizon",
+  "figures": [
+    "forecast_examples_2022-23_h1_s0.png",
+    "forecast_examples_2022-23_h4_s0.png"
+  ]
+}
