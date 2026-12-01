@@ -6,3 +6,4 @@ scikit-learn
 statsmodels
 requests
 jupyter
+transformers==4.57.3
