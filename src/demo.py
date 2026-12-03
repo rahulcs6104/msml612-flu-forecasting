@@ -15,7 +15,9 @@ predictions of the same checkpoint. No training happens here.
 The window has buttons for region and age group, a slider for the forecast
 week and buttons for three pre-picked examples. Every change re-runs the model
 on that week (its time is shown) and the GPU status is refreshed from
-nvidia-smi every 2 seconds. Only test-season weeks (2022-23 to 2025-26) can be
+nvidia-smi every 2 seconds. ARIMA is not refit (that takes minutes): its line
+is the saved baseline run in results/predictions/arima.csv, labelled as such
+on screen. Only test-season weeks (2022-23 to 2025-26) can be
 chosen, so every forecast is out of sample. Keys: left / right arrow move one
 week, 1 / 2 / 3 jump to the examples, f toggles full screen.
 """
@@ -274,9 +276,9 @@ class App:
         # Right-hand panel: the numbers for this forecast.
         self.fig.text(0.735, 0.86, "OVER THESE 4 WEEKS", fontsize=12, color=MUTED, weight="bold")
         self.err_ours = self.fig.text(0.735, 0.765, "", fontsize=34, color=BLUE, weight="bold")
-        self.fig.text(0.735, 0.735, "our error (MAE, ILI % points)", fontsize=12, color=MUTED)
+        self.fig.text(0.735, 0.735, "our error (MAE, ILI % points), computed live", fontsize=12, color=MUTED)
         self.err_arima = self.fig.text(0.735, 0.655, "", fontsize=26, color=ORANGE, weight="bold")
-        self.fig.text(0.735, 0.627, "ARIMA's error", fontsize=12, color=MUTED)
+        self.fig.text(0.735, 0.627, "ARIMA's error (saved baseline run)", fontsize=12, color=MUTED)
         self.inside = self.fig.text(0.735, 0.555, "", fontsize=16, color=INK)
         self.verdict = self.fig.text(0.735, 0.51, "", fontsize=16, weight="bold")
 
@@ -404,9 +406,9 @@ class App:
         ax.plot(w["hist_x"] + w["fut_x"], list(w["hist_y"]) + list(w["actual"]), color=INK, linewidth=2.6,
                 marker="o", markersize=5, label="Actual")
         ax.plot([last_x] + w["fut_x"], [last_y] + list(w["median"]), color=BLUE, linewidth=2.8, marker="o",
-                markersize=8, label="Our forecast")
+                markersize=8, label="Our forecast (computed live)")
         ax.plot([last_x] + w["fut_x"], [last_y] + list(w["arima"]), color=ORANGE, linewidth=2.2, linestyle="--",
-                marker="o", markersize=6, label="ARIMA")
+                marker="o", markersize=6, label="ARIMA (saved baseline run)")
         ax.axvline(last_x, color=MUTED, linestyle=":", linewidth=1.5)
         ax.set_ylim(*self.fc.ylim(self.region, self.age))
         ax.annotate("forecast made here", (last_x, ax.get_ylim()[1]), xytext=(-8, -18), textcoords="offset points",
@@ -459,8 +461,8 @@ def run_cli(fc):
         for k in range(4):
             say(f"{w['fut_x'][k]:%d %b %Y}  {w['actual'][k]:>8.3f}{w['median'][k]:>8.3f}"
                 f"   {w['q10'][k]:.3f} to {w['q90'][k]:.3f}{w['arima'][k]:>8.3f}")
-        say(f"MAE: ours {np.mean(np.abs(w['median'] - w['actual'])):.3f}, "
-            f"ARIMA {np.mean(np.abs(w['arima'] - w['actual'])):.3f}\n")
+        say(f"MAE: ours {np.mean(np.abs(w['median'] - w['actual'])):.3f} (computed live), "
+            f"ARIMA {np.mean(np.abs(w['arima'] - w['actual'])):.3f} (saved baseline run)\n")
 
 
 def main():
@@ -495,7 +497,11 @@ def main():
         app.fig.canvas.manager.window.state("zoomed")  # maximise the Tk window
     except Exception:
         pass
-    plt.show()
+    try:
+        plt.show()
+    except KeyboardInterrupt:
+        pass
+    say("Demo closed.")
 
 
 if __name__ == "__main__":
