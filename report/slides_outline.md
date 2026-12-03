@@ -26,7 +26,7 @@ Figures are in `results/figures/`. Every number on a slide must match the tables
 ### Slide 2. Why forecast flu by age group?
 - Flu in the US: 9.4 to 51 million illnesses and 6,300 to 52,000 deaths a year (2010-2025)
 - Adults 65+: 57% of flu hospitalisations and 71% of flu deaths in 2024-25
-- Forecasts (CDC FluSight, transformer models) predict one number per region: overall ILI %
+- Forecasts (CDC FluSight, transformer models) predict one number per location, all ages combined
 - But flu does not hit every age at once: young children show up earlier in the season (Brownstein et al., 2005)
 
 *Notes (40 s):* Hospitals plan beds and staff around these forecasts. If children get sick first, a model that sees each age group should get an early warning for the 65+ group, who end up in hospital.
