@@ -9,7 +9,7 @@
 
 ## Abstract
 
-Flu forecasts in the US usually predict one number per location, but flu does not reach every age group at the same time. We built a dataset of weekly influenza-like illness (ILI) rates for five age groups in the 11 US regions (national plus the 10 HHS regions) from CDC ILINet, giving 55 weekly series from October 2009 to October 2026. We then designed a compact transformer (806,660 parameters), trained from scratch, that forecasts all 55 series 1 to 4 weeks ahead. It follows PatchTST in cutting each series into patches, but adds attention across the series, so that each age group in each region can look at the others, plus region, age-group and week-of-year embeddings and a shared output head. On four held-out seasons (2022-23 to 2025-26) our model has a test MAE of 0.106 percentage points, 16% lower than ARIMA (0.126) and 4% lower than PatchTST (0.110). It is the best model at every horizon and in every age group. A quantile version gives 80% intervals that contain 79.6% of observed values (WIS 0.071). We also asked two research questions. In the raw data the 5-24 age group leads the 65+ group by about one week (in 95% of test region-seasons), but the model's cross-series attention does not clearly reflect that lead. And giving the model the younger age groups does not make the 65+ forecast better than the 65+ series' own history (65+ MAE 0.065 with all 55 series, 0.066 with the 11 65+ series only). Turning cross-series attention off did not raise the error either. So the accuracy gain comes from the overall design and training, not from the cross-age attention we added, and we report this negative result as part of our findings.
+Flu forecasts in the US usually predict one number per location, but flu does not reach every age group at the same time. We built a dataset of weekly influenza-like illness (ILI) rates for five age groups in the 11 US regions (national plus the 10 HHS regions) from CDC ILINet, giving 55 weekly series from October 2009 to October 2026. We then designed a compact transformer (806,660 parameters), trained from scratch, that forecasts all 55 series 1 to 4 weeks ahead. It follows PatchTST in cutting each series into patches, but adds attention across the series, so that each age group in each region can look at the others. It also adds region, age-group and week-of-year embeddings and a shared output head. On four held-out seasons (2022-23 to 2025-26) our model has a test MAE of 0.106 percentage points, 16% lower than ARIMA (0.126) and 4% lower than PatchTST (0.110). It is the best model at every horizon and in every age group. A quantile version gives 80% intervals that contain 79.6% of observed values (WIS 0.071). We also asked two research questions. In the raw data the 5-24 age group leads the 65+ group by about one week (in 95% of test region-seasons), but the model's cross-series attention does not clearly reflect that lead. And giving the model the younger age groups does not make the 65+ forecast better than the 65+ series' own history (65+ MAE 0.065 with all 55 series, 0.066 with the 11 65+ series only). Turning cross-series attention off did not raise the error either. So the accuracy gain comes from the overall design and training, not from the cross-age attention we added, and we report this negative result as part of our findings.
 
 ---
 
@@ -19,7 +19,7 @@ Between 2010 and 2025, seasonal influenza caused an estimated 9.4 to 51 million 
 
 The flu forecasts we looked at, including the FluSight targets and transformer models for ILI (Wu et al., 2020), predict one number per location for all ages combined. But flu does not hit every age group at the same time. A study of hospital and clinic visits in Massachusetts found that younger children came in with respiratory illness earlier in the season than older patients, with 3 to 4 year olds consistently the earliest group (Brownstein et al., 2005). If that pattern is real and consistent, a model that sees each age group separately should be able to use the younger groups as an early signal for the older ones.
 
-The CDC's ILINet surveillance system has reported ILI visits by age group for every US region since 2009, but the forecasting models we looked at do not use this breakdown. Our problem is:
+The CDC's ILINet surveillance system has reported ILI visits by age group for every US region since 1997, in the current five age bands since 2009, but the forecasting models we looked at do not use this breakdown. Our problem is:
 
 > **Can a compact transformer, trained from scratch on age-specific ILI data for all US regions, learn how flu moves between age groups and use it to forecast flu activity 1 to 4 weeks ahead, especially for adults 65 and older?**
 
@@ -36,9 +36,9 @@ We answer two research questions:
 
 ## 2. Related Work
 
-**Flu forecasting in the US.** Since the 2013-14 season the CDC has run yearly forecasting challenges in which teams submit forecasts of ILI for the nation and the HHS regions (Biggerstaff et al., 2016). Reich et al. (2019) compared models from five groups over seven seasons and found that more than half beat a historical-average baseline for 1 to 3 week ahead ILI forecasts, and that reporting delays hurt accuracy in some regions. The methods in these challenges range from mechanistic models, such as a humidity-forced SIRS model combined with data assimilation (Shaman and Karspeck, 2012), to statistical models such as the "delta density" method of Brooks et al. (2018), which models week-to-week changes and was the most accurate of fourteen submissions in 2015-16. Deep learning has also been used: EpiDeep (Adhikari et al., 2019) learns embeddings of past season curves, and Wu et al. (2020) showed that a transformer can forecast ILI prevalence and do better than LSTM and sequence-to-sequence models. Since the 2021-22 season the main FluSight target has been weekly lab-confirmed influenza hospital admissions rather than ILI (Mathis et al., 2024). In all of this work the forecast target is one number per location, for all ages combined.
+**Flu forecasting in the US.** Since the 2013-14 season the CDC has run yearly forecasting challenges in which teams submit forecasts of ILI for the nation and the HHS regions (Biggerstaff et al., 2016). Reich et al. (2019) compared 22 models over seven seasons and found that more than half beat a historical-average baseline for 1 to 3 week ahead ILI forecasts, and that reporting delays hurt accuracy in some regions. The methods in these challenges range from mechanistic models, such as a humidity-forced SIRS model combined with data assimilation (Shaman and Karspeck, 2012), to statistical models such as the "delta density" method of Brooks et al. (2018), which models week-to-week changes and was part of the system ranked most accurate of fourteen submissions in 2015-16. Deep learning has also been used: EpiDeep (Adhikari et al., 2019) learns embeddings of past season curves, and Wu et al. (2020) showed that a transformer can forecast ILI prevalence and do better than LSTM and sequence-to-sequence models. Since the 2021-22 season the main FluSight target has been weekly lab-confirmed influenza hospital admissions rather than ILI (Mathis et al., 2024). In all of this work the forecast target is one number per location, for all ages combined.
 
-**Age groups and the spread of flu.** Whether children drive flu epidemics has been studied for a long time, with mixed answers. Brownstein et al. (2005) found that young children (3 to 4 years) came in with respiratory illness earliest in Massachusetts. Worby et al. (2015) used US hospitalisation data and found that school-age children (5 to 17) played the largest role in the biggest influenza A epidemics, although the roles of the age groups changed from season to season. Schanzer et al. (2011), on the other hand, found only small differences between age groups in when epidemic curves began, which casts doubt on younger children always leading. Contact surveys explain why children could lead: school-age children and teenagers report the most daily contacts, mostly with people of their own age (Mossong et al., 2008). These studies analyse the data; none of them builds a forecasting model on top of the age breakdown, which is what we try here.
+**Age groups and the spread of flu.** Whether children drive flu epidemics has been studied for a long time, with mixed answers. Brownstein et al. (2005) found that young children (3 to 4 years) came in with respiratory illness earliest in Massachusetts. Worby et al. (2015) used US hospitalisation data and found that school-age children (5 to 17) played the largest role in the biggest influenza A epidemics, although the roles of the age groups changed from season to season. Schanzer et al. (2011), on the other hand, found only slight differences in peak timing between age groups in Canadian data, with adolescents and young adults rather than young children slightly ahead, which casts doubt on younger children leading. Contact surveys explain why children could lead: school-age children and teenagers report the most daily contacts, mostly with people of their own age (Mossong et al., 2008). These studies analyse the data; none of them builds a forecasting model on top of the age breakdown, which is what we try here.
 
 **Transformers for time series.** The transformer (Vaswani et al., 2017) has been adapted to long-horizon forecasting by models such as Informer (Zhou et al., 2021) and Autoformer (Wu et al., 2021), and to probabilistic and multi-horizon forecasting by DeepAR (an RNN, Salinas et al., 2020) and the Temporal Fusion Transformer (Lim et al., 2021). Zeng et al. (2023) then showed that a one-layer linear model beat many of these transformers on standard benchmarks, which questioned whether attention over single time steps is useful. PatchTST (Nie et al., 2023) answered this with two ideas: it cuts each series into patches of several time steps, so a token carries local shape rather than one value, and it treats every series independently ("channel independence") with shared weights. PatchTST is a strong, widely used baseline, and our model starts from its patching. Channel independence means PatchTST cannot use one series to forecast another. Crossformer (Zhang and Yan, 2023) and iTransformer (Liu et al., 2024) add attention across series (variables) to capture these dependencies. Our cross-series attention follows the same general idea, applied to a grid of age groups and regions with learned region and age-group embeddings so that the model knows which series is which.
 
@@ -56,7 +56,7 @@ We answer two research questions:
 
   rate = 100 × (ILI visits in age group) / (all patient visits in region)
 
-Using a rate instead of a raw count matters because the number of reporting providers changed a lot over 17 years (from 1,170 to 4,371 per week nationally). This gives 55 weekly series, one for each region and age group, and 48,895 values in total (`data/processed/ili_age_region.csv`). Because all five rates share the same denominator, they add up to the region's unweighted ILI percentage; we checked that the sum matches Delphi's `ili` field to within rounding (5 × 10⁻⁶). We use these 11 sums as the "region totals" for the model without age groups (section 5). The national series is built from the same reports as the ten HHS regions, so it is not an independent series.
+Using a rate instead of a raw count matters because the number of reporting providers changed a lot over 17 years (from 1,170 to 4,371 per week nationally). This gives 55 weekly series, one for each region and age group, and 48,895 values in total (`data/processed/ili_age_region.csv`). Because all five rates share the same denominator, they add up to the region's unweighted ILI percentage; we checked that the sum matches Delphi's `ili` field to within rounding (5 × 10⁻⁵). We use these 11 sums as the "region totals" for the model without age groups (section 5). The national series is built from the same reports as the ten HHS regions, so it is not an independent series.
 
 **Table 1.** Data summary by region (epiweek 200940 to 202641).
 
@@ -119,7 +119,7 @@ Young children show the clearest lead on peak timing. The 5-24 group peaks a wee
 - **Naive:** every future week equals the last observed week.
 - **Seasonal naive:** each future week equals the same week one season (52 weeks) earlier.
 - **ARIMA:** one model per series on log(1 + rate), fitted with statsmodels (Seabold and Perktold, 2010). Seasonal ARIMA is not a good fit for weekly data with a season of about 52 weeks, so as recommended by Hyndman and Athanasopoulos (2021) we use harmonic regression: seasonality is modelled with Fourier terms (three sine/cosine pairs with a period of 52.18 weeks) as regressors. The (p, d, q) order is chosen for each series by AIC on the training weeks, from p in {1, 2, 3}, d in {0, 1} and q in {0, 1}. Each fit is allowed up to 1,000 optimiser iterations, and candidate orders that do not converge are skipped, so every chosen model is a converged fit (11 of the 660 candidate fits were skipped). At each forecast week the model is updated with the data observed up to that week and forecasts the next four weeks; its parameters are not refitted.
-- **PatchTST** (Nie et al., 2023): the transformer baseline. We used the Hugging Face implementation (`PatchTSTForPrediction`, Wolf et al., 2020) with random initialisation, so it is trained from scratch like our model. It sees the same 52-week windows of the 55 series, but channel independence means each series is encoded on its own. We matched its size to our model (patches of 4 weeks, d_model 128, 3 layers, 4 heads, feed-forward width 256, dropout 0.2; 404,740 parameters) and trained it with MSE loss, AdamW (learning rate 5 × 10⁻⁴, weight decay 0.01), batch size 32, up to 100 epochs and early stopping on validation MAE with a patience of 15, for 3 seeds (`src/patchtst_baseline.py`).
+- **PatchTST** (Nie et al., 2023): the transformer baseline. We used the Hugging Face implementation (`PatchTSTForPrediction`, Wolf et al., 2020) with random initialisation, so it is trained from scratch like our model. It sees the same 52-week windows of the 55 series, with the same log(1 + rate) transform and training-season standardisation as our model, followed by PatchTST's own scaling of each input window. Channel independence means each series is encoded on its own. We matched its size to our model (patches of 4 weeks, d_model 128, 3 layers, 4 heads, feed-forward width 256, dropout 0.2; 404,740 parameters) and trained it with MSE loss, AdamW (learning rate 5 × 10⁻⁴, weight decay 0.01), batch size 32, up to 100 epochs and early stopping on validation MAE with a patience of 15, for 3 seeds (`src/patchtst_baseline.py`).
 
 The same naive, seasonal naive and ARIMA baselines are also run on the 11 region totals, as the comparison for the model without age groups.
 
@@ -164,7 +164,7 @@ To be clear about what we did and did not invent:
 
 **Figure 3.** Validation MAE by epoch for the interim model (per-series heads, learning rate 5 × 10⁻⁴) and the three seeds of the final model. Dots mark the epoch kept by early stopping (`results/figures/overfitting_fix.png`).
 
-**Tuning.** We tuned on the validation season only; the test seasons were never used for any choice. The starting configuration came from four single-seed comparison runs: the interim model, the schedule fix alone, the shared head, and the shared head with the lower learning rate. From there we changed one setting at a time and trained each value with 3 seeds: learning rate (1, 2, 5 and 10 × 10⁻⁴), dropout (0.1, 0.2, 0.3), weight decay (0.01, 0.05, 0.1), model size (d_model 64, 128 or 256 with 2 to 4 blocks, the feed-forward width always twice d_model), input length (28, 52 and 104 weeks), shared vs. per-series heads, and 60 vs. 100 epochs: 18 configurations and 54 runs in total (`src/tune.py`). We used 28 rather than 26 weeks because the input length has to be a multiple of the 4-week patch. With only one validation season the seed-to-seed spread is about as large as most differences between settings, so we fixed a selection rule before looking at the results: within each setting, any value whose mean validation MAE is no more than one standard deviation above the best mean counts as a tie, and among tied values we keep the current one if it is tied, otherwise the one with the fewest parameters. The rule kept the starting value in every group, so the final configuration is: shared head, d_model 128, 3 blocks, 4 attention heads, feed-forward width 256, input length 52 weeks. Because settings were tuned one at a time, interactions between them were not explored. The results are in section 6.2.
+**Tuning.** We tuned on the validation season only; the test seasons were never used for any choice. The starting configuration came from four single-seed comparison runs: the interim model, the schedule fix alone, the shared head, and the shared head with the lower learning rate. From there we changed one setting at a time and trained each value with 3 seeds: learning rate (1, 2, 5 and 10 × 10⁻⁴), dropout (0.1, 0.2, 0.3), weight decay (0.01, 0.05, 0.1), model size (d_model 64, 128 or 256 with 2 to 4 blocks, the feed-forward width always twice d_model), input length (28, 52 and 104 weeks), shared vs. per-series heads, and 60 vs. 100 epochs (at learning rates of 2 and 1 × 10⁻⁴): 18 configurations and 54 runs in total (`src/tune.py`). We used 28 rather than 26 weeks because the input length has to be a multiple of the 4-week patch. With only one validation season the seed-to-seed spread is about as large as most differences between settings, so we fixed a selection rule before looking at the results: within each setting, any value whose mean validation MAE is no more than one standard deviation above the best mean counts as a tie, and among tied values we keep the current one if it is tied, otherwise the one with the fewest parameters. The rule kept the starting value in every group, so the final configuration is: shared head, d_model 128, 3 blocks, 4 attention heads, feed-forward width 256, input length 52 weeks. Because settings were tuned one at a time, interactions between them were not explored. The results are in section 6.2.
 
 ---
 
@@ -211,14 +211,14 @@ The Q2, no-age and ablation runs are trained with `src/experiments.py`, 3 seeds 
 | ARIMA | 0.069 | 0.116 | 0.149 | 0.172 | 0.126 | 0.257 | |
 | PatchTST | 0.074 | 0.105 | 0.125 | 0.137 | 0.110 ± 0.003 | 0.234 ± 0.005 | |
 | Interim model (v1, 1 seed) | 0.070 | 0.107 | 0.131 | 0.149 | 0.114 | 0.233 | |
-| **Our model** | **0.065** | 0.101 | 0.123 | 0.135 | 0.106 ± 0.002 | **0.219 ± 0.003** | |
+| **Our model** | **0.065** | 0.101 | 0.122 | 0.135 | 0.106 ± 0.002 | **0.219 ± 0.003** | |
 | Our model, quantile (median) | **0.065** | **0.099** | **0.120** | **0.134** | **0.105 ± 0.002** | 0.225 ± 0.004 | 0.071 ± 0.001 |
 
 ![Figure 4](../results/figures/report/test_mae_all_models.png)
 
-**Figure 4.** Test MAE by horizon for every model. Bars on PatchTST and our model are one standard deviation over 3 seeds (`results/figures/report/test_mae_all_models.png`).
+**Figure 4.** Test MAE by horizon for the baselines, PatchTST and our point model. Bars on PatchTST and our model are one standard deviation over 3 seeds (`results/figures/report/test_mae_all_models.png`).
 
-Our model is the most accurate at every horizon. Overall its test MAE is 0.106, 16% lower than ARIMA (0.126) and 4% lower than PatchTST (0.110), and its RMSE is also the lowest (0.219 against 0.234 and 0.257). Against ARIMA the gap grows with the horizon, from 6% at one week to 22% at four weeks. The gap to PatchTST is largest at one and two weeks ahead and small at four weeks (0.135 vs 0.137). At one week PatchTST (0.074) is slightly worse than the naive forecast (0.073) and ARIMA (0.069), which probably reflects the per-window scaling and the lack of a "change from last week" output; our model starts from the last observed week. The difference from PatchTST overall is about 1.5 times the seed spread of either model, so it is consistent but small. PatchTST was also given less tuning than our model (we matched its size to ours and did not search its settings), so the comparison favours our model somewhat. The final model also improves on the interim model (0.114) by about 8%.
+Our model is the most accurate at every horizon. Overall its test MAE is 0.106, 16% lower than ARIMA (0.126) and 4% lower than PatchTST (0.110), and its RMSE is also the lowest (0.219 against 0.234 and 0.257). Against ARIMA the gap grows with the horizon, from 6% at one week to 22% at four weeks. The gap to PatchTST is largest at one and two weeks ahead and small at four weeks (0.135 vs 0.137). At one week PatchTST (0.074) is slightly worse than the naive forecast (0.073) and ARIMA (0.069), which probably reflects the per-window scaling and the lack of a "change from last week" output; our model starts from the last observed week. The difference from PatchTST overall is 1.5 to 2 times the seed spread (1.5 times PatchTST's, 2 times ours), so it is consistent but small. PatchTST was also given less tuning than our model (we matched its size to ours and did not search its settings), so the comparison favours our model somewhat. The final model also improves on the interim model (0.114) by about 8%.
 
 The quantile version is as accurate as the point model (median MAE 0.105) and gives usable intervals: the 80% interval contains 79.6% of observed test values (78.4%, 81.0% and 79.5% for the three seeds). Coverage falls with the horizon, from 84.8% one week ahead to 80.1%, 77.7% and 75.9% at two, three and four weeks, so the intervals are slightly too wide at one week and slightly too narrow at three and four. WIS rises with the horizon from 0.044 at one week to 0.092 at four weeks. No forecast had crossing quantiles.
 
@@ -229,9 +229,9 @@ The quantile version is as accurate as the point model (median MAE 0.105) and gi
 | Naive | 0.126 | 0.253 | 0.171 | 0.072 | 0.080 |
 | Seasonal naive | 0.185 | 0.343 | 0.247 | 0.103 | 0.104 |
 | ARIMA | 0.105 | 0.227 | 0.162 | 0.065 | 0.073 |
-| PatchTST | 0.100 | 0.194 | 0.136 | 0.058 | 0.064 |
+| PatchTST | 0.100 | 0.194 | 0.135 | 0.058 | 0.064 |
 | Our model | 0.096 | 0.192 | 0.125 | 0.054 | **0.062** |
-| Our model, quantile (median) | **0.093** | **0.187** | **0.124** | **0.053** | 0.066 |
+| Our model, quantile (median) | **0.093** | **0.186** | **0.124** | **0.053** | 0.066 |
 
 Our point model has a lower MAE than every baseline in all five age groups. The 5-24 group is the hardest for every model, because it has the highest rates and the largest peaks. For 65+, the group we care most about, our model's error is 0.062, against 0.064 for PatchTST and 0.073 for ARIMA, 14% lower than ARIMA. The quantile model is slightly worse on 65+ (0.066) but better in the other four groups.
 
@@ -242,11 +242,11 @@ Our point model has a lower MAE than every baseline in all five age groups. The 
 | Naive | 0.145 | 0.113 | 0.151 | 0.153 | 0.108 |
 | Seasonal naive | 0.253 | 0.207 | 0.168 | 0.158 | 0.299 |
 | ARIMA | 0.147 | 0.112 | 0.125 | 0.122 | 0.115 |
-| PatchTST | 0.136 | **0.082** | 0.107 | 0.118 | 0.122 ± 0.002 |
-| Our model | 0.130 | 0.085 | **0.101** | **0.108** | 0.108 ± 0.009 |
+| PatchTST | 0.136 | **0.081** | 0.107 | 0.118 | 0.122 ± 0.002 |
+| Our model | 0.129 | 0.085 | **0.101** | **0.108** | 0.108 ± 0.009 |
 | Our model, quantile (median) | **0.123** | 0.083 | 0.103 | 0.110 | **0.105 ± 0.002** |
 
-By season the picture is not a clean sweep. Our point model is the best of the point models in three of the four test seasons, but in 2023-24 PatchTST is better (0.082 vs 0.085). 2022-23 is the hardest season for every model: it peaked nationally in week 47, earlier than any training season except the 2009 pandemic, so every model was caught out. The quantile model's 80% coverage was also lowest that season (72.0%, against 84.0% in 2023-24).
+By season the picture is not a clean sweep. Our point model is the best of the point models in three of the four test seasons, but in 2023-24 PatchTST is better (0.081 vs 0.085). 2022-23 is the hardest season for every model: it peaked nationally in week 47, earlier than any training season except the 2009 pandemic, so every model was caught out. The quantile model's 80% coverage was also lowest that season (72.0%, against 84.0% in 2023-24).
 
 On the COVID-period seasons our model (0.108) only matches the naive forecast (0.108) and its seed spread is large (0.009). When flu behaves very differently from every training season, as in 2020-21, the model does no better than copying the last week. It is still better than ARIMA (0.115) and PatchTST (0.122) there.
 
@@ -260,7 +260,7 @@ Figure 5 shows where the error comes from. Outside the flu season all models sta
 
 All numbers in this section are validation MAE on the 2018-19 season, mean and standard deviation over 3 seeds. Full results for all 54 runs are in `results/tuning/tuning_table.csv`.
 
-**Output head.** The shared head is the one design choice with a clear effect. At the same settings it reaches a validation MAE of 0.0762 ± 0.0026, against 0.0834 ± 0.0015 with one head per series (Table 7). The difference is about three standard deviations, and the per-series model stops improving earlier. At the same learning rate the shared head alone lowers validation MAE by 0.007, so the gain over the interim model is not just the lower learning rate.
+**Output head.** The shared head is the design choice with the clearest effect. At the same settings it reaches a validation MAE of 0.0762 ± 0.0026, against 0.0834 ± 0.0015 with one head per series (Table 7). The difference is about three standard deviations, and the per-series model stops improving earlier. At the same learning rate the shared head alone lowers validation MAE by 0.007, so the gain over the interim model is not just the lower learning rate.
 
 **Table 7.** Shared vs. per-series output head, same settings otherwise.
 
@@ -296,7 +296,7 @@ All numbers in this section are validation MAE on the 2018-19 season, mean and s
 
 **Figure 6.** Validation MAE for the model-size and input-length ablations, with one-standard-deviation bars. Filled markers are the final configuration (`results/figures/ablation_model_size_input_length.png`).
 
-**Other settings.** Learning rates of 1, 2, 5 and 10 × 10⁻⁴ gave 0.0778, 0.0762, 0.0798 and 0.0778. Dropout 0.1, 0.2 and 0.3 gave 0.0758, 0.0762 and 0.0776. Weight decay 0.01, 0.05 and 0.1 all gave 0.0762: a run has at most 780 optimiser steps, so even with a weight decay of 0.1 AdamW shrinks the weights by at most about 1.5% over a whole run. Training for 100 instead of 60 epochs also gave 0.0762. Only a few settings are clearly worse than the final configuration: per-series heads, the 104-week input, a learning rate of 5 × 10⁻⁴ and the two 2-block models. Every other difference is within the spread between seeds, and we do not claim that the chosen values are better than their neighbours.
+**Other settings.** Learning rates of 1, 2, 5 and 10 × 10⁻⁴ gave 0.0778, 0.0762, 0.0798 and 0.0778. Dropout 0.1, 0.2 and 0.3 gave 0.0758, 0.0762 and 0.0776. Weight decay 0.01, 0.05 and 0.1 all gave 0.0762: a run has at most 780 optimiser steps, so even with a weight decay of 0.1 AdamW shrinks the weights by at most about 1.5% over a whole run. Training for 100 instead of 60 epochs also gave 0.0762; with the lower learning rate of 1 × 10⁻⁴, 100 epochs gave 0.0760, a tie under the selection rule, so we kept the shorter run. Only a few settings are clearly worse than the final configuration: per-series heads, the 104-week input, a learning rate of 5 × 10⁻⁴ and the two 2-block models. Every other difference is within the spread between seeds, and we do not claim that the chosen values are better than their neighbours.
 
 ### 6.3 Q1: Do younger age groups lead?
 
@@ -323,7 +323,7 @@ Both younger groups lead 65+ by about a week, and the adult groups move with 65+
 
 **Figure 8.** Left: mean cross-series attention within a region over the test seasons, 65+ attending to the younger group (blue) and the reverse (orange), mean ± standard deviation over 3 seeds. Right: share of test region-seasons in which the group leads 65+ in the lag check (`results/figures/report/q1_attention_vs_lag.png`).
 
-For 5-24, 65+ attends slightly more to 5-24 than the other way round (0.016 vs 0.013). That is the direction a lead would suggest, but it holds in only two of the three seeds. For 0-4 the direction is reversed: 0-4 attends more to 65+ (0.018) than 65+ attends to 0-4 (0.013), in all three seeds and in all 11 regions. Both values are at or below an even split of attention (0.018), so neither younger group gets special weight. By layer, the 5-24 direction holds in all three seeds only in the last layer (0.016 vs 0.010), and by test season the averages look the same in each of the four seasons. When attention is grouped by age, 65+ puts most of its weight on itself (0.24) and on 25-49 (0.22), and less on 5-24 (0.19) and 0-4 (0.15), where an even split over the five groups would be 0.20 each.
+For 5-24, 65+ attends slightly more to 5-24 than the other way round (0.016 vs 0.013). That is the direction a lead would suggest, but it holds in only two of the three seeds. For 0-4 the direction is reversed: 0-4 attends more to 65+ (0.018) than 65+ attends to 0-4 (0.013), in all three seeds and, averaged over seeds, in all 11 regions. The attention 65+ gives to the younger groups (0.016 and 0.013) is below an even split (0.018), so neither younger group gets special weight. By layer, the 5-24 direction holds in all three seeds only in the last layer (0.016 vs 0.010), and by test season the averages look the same in each of the four seasons. When attention is grouped by age, 65+ puts most of its weight on itself (0.24) and on 25-49 (0.22), and less on 5-24 (0.19) and 0-4 (0.15), where an even split over the five groups would be 0.20 each.
 
 So the answer to Q1 is mixed. The lead is clearly there in the data, especially for 5-24, but the model's attention does not clearly reflect it. Attention weights also have limits as an explanation: they show which series the model reads, not whether it uses them as a timing signal, and they say nothing about cause.
 
@@ -364,7 +364,7 @@ The errors are larger than in Table 4 because a region total is the sum of five 
 
 | Version | Test MAE | Test RMSE | COVID MAE | COVID RMSE |
 |---|---|---|---|---|
-| Full model | 0.109 ± 0.005 | 0.224 ± 0.007 | 0.114 ± 0.012 | 0.223 ± 0.017 |
+| Full model | 0.109 ± 0.005 | 0.224 ± 0.007 | 0.114 ± 0.012 | 0.223 ± 0.016 |
 | No cross-series attention | 0.106 ± 0.002 | 0.222 ± 0.001 | 0.106 ± 0.002 | 0.214 ± 0.001 |
 | COVID seasons in training | 0.109 ± 0.003 | 0.232 ± 0.006 | 0.090 ± 0.007* | 0.198 ± 0.008* |
 
@@ -395,7 +395,7 @@ The practical message is that a lead that is visible in the data does not automa
 
 **Limitations.**
 
-- *ILI is not the same as flu, and its definition changed.* ILI is a symptom-based measure (fever with a cough or sore throat), so ILINet can capture visits due to any respiratory pathogen, not only influenza. Since the 2021-22 season the case definition also no longer includes "without a known cause other than influenza" (CDC, n.d.). Our models are trained on the older definition and tested on the newer one, and the reporting base also grew: average weekly patient visits were about 729,000 in the training period and 2.47 million in the test period. "Flu activity" in this report really means ILI activity.
+- *ILI is not the same as flu, and its definition changed.* ILI is a symptom-based measure (fever with a cough or sore throat), so ILINet can capture visits due to any respiratory pathogen, not only influenza. Since the 2021-22 season the case definition also no longer includes "without a known cause other than influenza" (CDC, n.d.). Our models are trained on the older definition and tested on the newer one, and the reporting base also grew: average weekly patient visits nationally were about 729,000 in the training period and 2.47 million in the test period. "Flu activity" in this report really means ILI activity.
 - *No age-specific visit totals.* The public data only has total visits, not visits per age group, so our rates are "share of all visits" rather than a true per-age rate. They are partly driven by how many patients of each age visit a doctor in general.
 - *Small dataset.* The five age bands only start in 2009, which leaves 9 training seasons (414 windows). The validation set is a single season (49 windows), so model selection is noisy and most tuning differences are within seed noise.
 - *Few seeds.* Three seeds per configuration is enough to see the larger effects, but not to separate small ones such as our model vs PatchTST or the cross-attention ablation with confidence.
@@ -444,7 +444,7 @@ We built a clean dataset of 55 age-by-region ILI series from 2009 to 2026 and a 
 
 | Purpose | Tool |
 |---|---|
-| Language and environment | Python 3.11, virtual environment, `requirements.txt` |
+| Language and environment | Python 3.11 (3.12 for the PatchTST runs), virtual environment, `requirements.txt` |
 | Data download | CMU Delphi Epidata API, `requests` |
 | Data processing | pandas, NumPy |
 | Our transformer and training | PyTorch (written from scratch with `torch.nn`) |
@@ -458,21 +458,22 @@ We built a clean dataset of 55 age-by-region ILI series from 2009 to 2026 and a 
 **Reproducing the results.** From the repository root, after `pip install -r requirements.txt`:
 
 ```
-python -m src.data                       # download the snapshot, build the 55 series
+python -m src.data                       # build the 55 series from the snapshot
 python -m src.baselines                  # naive, seasonal naive and ARIMA
-python -m src.train --name transformer_s0 --seed 0   # one run (--quantiles: quantile model)
+python -m src.baselines --series totals  # the same on the 11 region totals
+python -m src.train --name transformer_s0 --seed 0   # one run, see --help
 python -m src.tune                       # the 54 tuning runs (GPU recommended)
-python -m src.patchtst_baseline          # PatchTST, 3 seeds
+python -m src.patchtst_baseline --overwrite   # PatchTST, 3 seeds
 python -m src.experiments run all        # Q2, no-age model and ablations, 3 seeds
 python -m src.experiments summarize
 python -m src.lag_analysis               # Q1 lag correlation
-python -m src.evaluate                   # score every prediction file
+python -m src.evaluate --comparison --output-dir results/tables/final   # Tables 4-6
 python -m src.report_figures             # the new figures in this report
 python -m unittest discover tests        # the 49 tests
 python -m src.demo                       # live forecast demo with the saved checkpoint
 ```
 
-The Q1 attention analysis is run from `notebooks/02_analysis.ipynb`, which retrains the three checkpoints and calls `src/attention_analysis.py`. All prediction files are committed, so the tables can be rebuilt with `src.evaluate` alone without retraining. Seeds are fixed, and re-running a seed on the same machine gives identical predictions. In total we trained more than 80 models for this report.
+The Q1 attention analysis is run from `notebooks/02_analysis.ipynb`, which retrains the three checkpoints and calls `src/attention_analysis.py`. `src.train --quantiles` trains the quantile model. All prediction files are committed, so the tables can be rebuilt with `src.evaluate` alone without retraining. Because of this, `src.experiments` skips runs whose prediction file already exists and `src.patchtst_baseline` needs `--overwrite`; delete a prediction file to train that run again. `python -m src.data --download` fetches the data from Delphi again, but recent weeks get revised and the endpoint has since been retired, so all results in this report use the committed snapshot. Seeds are fixed: re-running seed 0 of the full model and of the model without cross-series attention on the same CPU gave predictions within 10⁻⁶ of the committed ones and the same test MAE. In total we trained more than 80 models for this report.
 
 ---
 

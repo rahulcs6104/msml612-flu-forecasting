@@ -66,8 +66,8 @@ def architecture_comparison(path):
     rows = [  # (left title, left body, right title, right body, right differs?)
         ("Input", "one series at a time, 52 weeks\n(the 55 series never see each other)",
          "Input", "all 55 series together, 52 weeks\n(11 regions x 5 age groups)", True),
-        ("Scaling", "mean / std of each input window",
-         "Scaling", "log(1 + rate), standardised with\ntraining-season mean and std", True),
+        ("Scaling", "log(1 + rate), training-season z-score,\nthen mean / std of each input window",
+         "Scaling", "log(1 + rate), training-season z-score\n(no per-window scaling)", True),
         ("Patching", "13 patches of 4 weeks,\nlinear layer to 128-d tokens",
          "Patching", "55 x 13 patches of 4 weeks,\nlinear layer to 128-d tokens", False),
         ("Embeddings", "+ sine/cosine patch position",

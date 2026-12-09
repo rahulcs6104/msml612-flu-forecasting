@@ -25,7 +25,7 @@ data/processed/      cleaned table, one column per region and age group
 src/                 data loading, models, training, evaluation
 notebooks/           exploratory analysis and result plots
 results/             predictions, figures and metric tables
-report/              interim and final reports
+report/              interim and final reports (final: report/MSML612_Final_Report.pdf)
 docs/                original proposal
 ```
 
@@ -34,17 +34,24 @@ docs/                original proposal
 Run everything from the repo root.
 
 ```
-python -m src.data                      # download the snapshot and rebuild the processed table
+python -m src.data                      # rebuild the processed table from the committed snapshot
 python -m src.baselines                 # naive, seasonal naive and ARIMA on the 55 series
 python -m src.baselines --series totals # the same on the 11 region totals
 python -m src.train --name <name>       # train the transformer (see --help for options)
-python -m src.evaluate                  # score every file in results/predictions/
-python -m src.lag_analysis              # lag correlation of each age group with 65+
+python -m src.tune                      # the 54 tuning runs (GPU recommended)
+python -m src.patchtst_baseline --overwrite  # PatchTST baseline, 3 seeds
 python -m src.experiments run all       # question 2 variants, no-age model and ablations, 3 seeds
 python -m src.experiments summarize     # tables and figures for those runs
+python -m src.lag_analysis              # lag correlation of each age group with 65+
+python -m src.evaluate --comparison --output-dir results/tables/final  # final comparison tables
+python -m src.report_figures            # figures added for the final report
+python -m unittest discover tests       # unit tests
+python -m src.demo                      # live forecast demo with the saved checkpoint
 ```
 
 Every model writes its forecasts to `results/predictions/` in the same format, so they are all scored by the same code. Experiment runs go to `results/predictions/experiments/` so they stay out of the main comparison table.
+
+All prediction files are committed, so the tables can be rebuilt without retraining. `src.experiments` skips runs whose prediction file already exists and `src.patchtst_baseline` refuses to overwrite one without `--overwrite`, so delete a prediction file to train that run again. `python -m src.data --download` fetches the data again, but recent weeks get revised and the Delphi `fluview` endpoint has been retired, so the results in the report use the committed snapshot.
 
 ## Data
 

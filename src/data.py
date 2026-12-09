@@ -1,8 +1,9 @@
 """Download, clean and window the ILINet age-group data.
 
-Run `python -m src.data` from the repo root to download the raw snapshot
-and rebuild the processed table. Everything else should only call
-`load_processed()` so all of us work on the same snapshot.
+Run `python -m src.data` from the repo root to rebuild the processed table
+from the committed raw snapshot (add --download to fetch the data again).
+Everything else should only call `load_processed()` so all of us work on the
+same snapshot.
 """
 from pathlib import Path
 
@@ -229,8 +230,18 @@ def train_frame(df):
 
 
 if __name__ == "__main__":
-    raw = download_raw()
-    print(f"Downloaded {len(raw)} rows to {RAW_PATH.relative_to(ROOT)}")
+    import argparse
+
+    p = argparse.ArgumentParser(description="Rebuild the processed table from the committed raw snapshot.")
+    p.add_argument("--download", action="store_true",
+                   help="download the raw data again first (overwrites the snapshot; recent weeks get "
+                        "revised, so results will differ slightly from the report)")
+    if p.parse_args().download:
+        raw = download_raw()
+        print(f"Downloaded {len(raw)} rows to {RAW_PATH.relative_to(ROOT)}")
+    else:
+        raw = pd.read_csv(RAW_PATH)
+        print(f"Using the committed snapshot {RAW_PATH.relative_to(ROOT)} ({len(raw)} rows)")
     wide = build_processed(raw)
     print(
         f"Processed table: {wide.shape[0]} weeks x {wide.shape[1]} series, "
