@@ -38,10 +38,11 @@ html = re.sub(r'<p><img src="([^"]+)" alt="([^"]*)" /></p>',
 html = re.sub(r"<td>([^<]{1,16})</td>", r'<td class="n">\1</td>', html)
 html = re.sub(r"<td><strong>([^<]{1,16})</strong></td>", r'<td class="n"><strong>\1</strong></td>', html)
 html = html.replace("<p><strong>Reproducing the results.</strong>", '<p class="keep"><strong>Reproducing the results.</strong>')
+html = html.replace("<p><strong>Tools.</strong></p>", '<p class="keep"><strong>Tools.</strong></p>')
 
 css = """
 @page { size: Letter; margin: 0.9in 0.9in 0.85in 0.9in; }
-body { font-family: 'Times New Roman', Times, serif; font-size: 11pt; line-height: 1.38;
+body { font-family: 'Times New Roman', Times, serif; font-size: 11pt; line-height: 1.33;
        color: #111; }
 .title { text-align: center; margin-bottom: 18pt; }
 .title h1 { font-size: 17pt; margin: 0 0 10pt 0; line-height: 1.25; }
@@ -61,8 +62,8 @@ td { padding: 2.5pt 6pt; border-bottom: 0.4px solid #ddd; }
 tr:last-child td { border-bottom: 1.2px solid #222; }
 p.tcaption { break-after: avoid; font-size: 10pt; margin-top: 8pt; text-align: left; }
 p.fig { text-align: center; margin: 8pt 0 3pt 0; break-inside: avoid; break-after: avoid; }
-p.fig img { max-width: 100%; max-height: 4.1in; }
-p.fig.tall img { max-height: 7.4in; }
+p.fig img { max-width: 100%; max-height: 3.0in; }
+p.fig.tall img { max-height: 5.4in; }
 td.n { white-space: nowrap; }
 p.keep { break-after: avoid; }
 p.caption { font-size: 9.6pt; color: #333; margin-bottom: 10pt; text-align: left; }
@@ -70,7 +71,7 @@ code { font-family: Menlo, Consolas, monospace; font-size: 8.6pt; }
 pre { background: #f6f6f4; padding: 7pt 9pt; font-size: 8.4pt; line-height: 1.35;
       break-inside: avoid; white-space: pre-wrap; }
 pre code { font-size: 8.4pt; }
-h2 + ol li { text-align: left; }
+h2 + ol li { text-align: left; font-size: 9.6pt; margin-bottom: 2pt; }
 """
 
 doc = f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>{title}</title>
